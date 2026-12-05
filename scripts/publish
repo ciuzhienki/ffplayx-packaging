@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# TEMPLATE MANAGED
+# Publishes the packages in dist/, which CI built, as the release of <tag>, such as v0.1.0-1, that `mise run release` made: the release of the upstream project and the package release that upstream.env names, which the tag must match. It names the Flatpak bundle after the version, publishes them all with `goreleaser`, as .goreleaser.yaml says, and then, if COPR_WEBHOOK holds the webhook of the package in Copr, builds the RPM there from the main branch, which the tag marks.
+#
+# usage: publish <tag>
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# The script that prints a line in the format of the logs, found before any cd.
+LOG=$ROOT/scripts/log
+log() { "$LOG" "$1" publish "$2"; }
+fail() {
+  log E "$1"
+  exit 1
+}
+
+(($# == 1)) || fail "usage: publish <tag>"
+tag=$1
+cd "$ROOT"
+# It sets the UPSTREAM_ variables alone.
+# shellcheck source=/dev/null
+. ./upstream.env
+[[ $UPSTREAM_REF =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] ||
+  fail "UPSTREAM_REF is $UPSTREAM_REF, not a release tag (hint: mise run update:upstream)"
+version=${BASH_REMATCH[1]}
+[[ ${PACKAGE_RELEASE:-} =~ ^[1-9][0-9]*$ && $tag == "$UPSTREAM_REF-$PACKAGE_RELEASE" ]] ||
+  fail "$tag is not $UPSTREAM_REF-${PACKAGE_RELEASE:-} (hint: mise run update:upstream)"
+command -v goreleaser >/dev/null || fail "goreleaser not found (hint: MISE_ENV=runner mise install)"
+
+# The artifacts of CI keep the folders below dist/ that the jobs wrote them in.
+find dist -mindepth 2 -type f -exec mv -t dist {} +
+find dist -mindepth 1 -type d -empty -delete
+for bundle in dist/*.flatpak; do
+  [[ -f $bundle && $bundle != *-x86_64.flatpak ]] || continue
+  mv "$bundle" "${bundle%.flatpak}-$version-x86_64.flatpak"
+done
+notes=$(mktemp)
+trap 'rm -f "$notes"' EXIT
+echo "The packages of [$UPSTREAM_NAME]($UPSTREAM_URL) v$version." >"$notes"
+# .goreleaser.yaml names the release after the upstream project.
+export UPSTREAM_NAME
+goreleaser release --clean --release-notes "$notes"
+[[ -z ${COPR_WEBHOOK:-} ]] || curl -fsS -X POST "$COPR_WEBHOOK"

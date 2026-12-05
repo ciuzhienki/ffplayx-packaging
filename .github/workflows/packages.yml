@@ -1,0 +1,164 @@
+# TEMPLATE MANAGED
+# Builds every package of FFplayx at UPSTREAM_REF of upstream.env, each in a job of its own, and keeps each as an artifact of the run, which release.yml publishes; ci.yml calls it. A run for a tag reads no cache, so that a release builds from nothing; every run saves what it built, a failed one too.
+name: Packages
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # The container image of Flathub for CI with the runtime and SDK of the manifest.
+  flatpak-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: image
+        run: echo "image=$(scripts/flatpak-image)" >>"$GITHUB_OUTPUT"
+
+  flatpak:
+    needs: flatpak-image
+    runs-on: ubuntu-latest
+    # Building in a sandbox needs a privileged container.
+    container:
+      image: ${{ needs.flatpak-image.outputs.image }}
+      options: --privileged
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # GitHub promises a runner 14 GB of disk, which the image of the runtime and SDK and the build may fill; the tool cache of the runner, which the container mounts at /__t and leaves unused, holds several GB more, in many small files whose deletion takes most of a minute and goes on beside the steps after it.
+      - name: Free the disk of the tool cache
+        run: nohup rm -rf /__t/* </dev/null >/dev/null 2>&1 &
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: uv
+          cache: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      # The crates of a branch change with it; those of a release, which scripts/update/upstream lists, do not.
+      - name: List the crates of the branch
+        run: |
+          . ./upstream.env
+          [[ $UPSTREAM_REF == v[0-9]* ]] || scripts/update/crates
+      # What `flatpak-builder` downloaded and built of each module.
+      - uses: actions/cache/restore@v6
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          path: .flatpak-builder
+          key: flatpak-${{ github.sha }}
+          restore-keys: flatpak-
+      - run: scripts/package/flatpak
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: .flatpak-builder
+          key: flatpak-${{ github.sha }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flatpak
+          path: dist/*.flatpak
+
+  rpm:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:latest
+    timeout-minutes: 90
+    env:
+      MISE_ENV: runner
+    steps:
+      # GitHub promises a runner 14 GB of disk, which the optimized build with its debug information may fill; the tool cache of the runner, which the container mounts at /__t and leaves unused, holds several GB more, in many small files whose deletion takes most of a minute and goes on beside the steps after it.
+      - name: Free the disk of the tool cache
+        run: nohup rm -rf /__t/* </dev/null >/dev/null 2>&1 &
+      # Some mirrors of Fedora send a package at a few hundred KiB/s, so that a large one takes minutes; `dnf` leaves a mirror that stays below 1 MiB/s for 10 s for the next one.
+      - name: Leave the slow mirrors of dnf
+        run: printf '[main]\nminrate=1M\ntimeout=10\nmax_parallel_downloads=10\n' >/etc/dnf/libdnf5.conf.d/90-ci.conf
+      - name: Install what makes the source RPM
+        run: >-
+          dnf install -y --setopt=install_weak_deps=False cargo git-core jq rpm-build tar xz
+          'dnf5-command(builddep)'
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: sccache
+          cache: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      - run: scripts/package/srpm -o dist
+      - name: Install what the spec builds with
+        run: dnf builddep -y dist/*.src.rpm
+      # `rpmbuild` compiles everything anew in a fresh folder, which no cache of Cargo can keep; `sccache` keeps what `rustc` compiles in the cache of GitHub Actions instead, each piece on its own, with the tokens that GitHub gives only to an action. A release compiles everything anew, and leaves it for the runs after it.
+      - name: Let sccache use the cache of GitHub Actions
+        uses: actions/github-script@v9
+        with:
+          script: |
+            // What the runner gives an action for the cache service, as it gives it: its address and token, and which protocol it answers, ACTIONS_CACHE_SERVICE_V2 for v2 or ACTIONS_CACHE_URL for v1, as on GitHub Enterprise Server. Without the first, sccache would try v1, find nothing there, and write nothing.
+            for (const name of ['ACTIONS_RESULTS_URL', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_CACHE_SERVICE_V2', 'ACTIONS_CACHE_URL']) {
+              if (process.env[name]) core.exportVariable(name, process.env[name]);
+            }
+            core.exportVariable('SCCACHE_GHA_ENABLED', 'on');
+            if (context.ref.startsWith('refs/tags/')) core.exportVariable('SCCACHE_RECACHE', '1');
+      # The same build as that of Copr, from the source RPM alone, which runs `rustc` through `sccache` here.
+      - run: RUSTC_WRAPPER=$(mise which sccache) rpmbuild --rebuild --define "_rpmdir $PWD/dist" dist/*.src.rpm
+      # A write that fails, as to a cache that `sccache` cannot write to, or one that GitHub refuses at too many requests, only counts in the statistics; the warning shows it on the page of the run.
+      - run: |
+          stats=$($(mise which sccache) --show-stats)
+          echo "$stats"
+          errors=$(echo "$stats" | awk '/^Cache write errors/ { print $NF }')
+          [ "${errors:-0}" -eq 0 ] || echo "::warning::sccache failed $errors writes to the cache of GitHub Actions"
+        if: always()
+      # The RPM alone: Copr publishes the source RPM, which holds every crate.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm
+          path: dist/*/*.rpm
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      MISE_ENV: runner
+    steps:
+      # The runner's Git turns LF into CRLF, which Bash cannot run in scripts/.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - name: Clone FFplayx
+        run: |
+          . ./upstream.env
+          git clone --depth 1 --branch "$UPSTREAM_REF" "$UPSTREAM_URL" upstream
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: sccache jq
+          cache: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      # `sccache` keeps what `rustc` compiles in the cache of GitHub Actions, each piece on its own, with the tokens that GitHub gives only to an action, rather than in a folder whose cache Windows takes most of a minute to unpack; Cargo downloads the crates in seconds. A release compiles everything anew, and leaves it for the runs after it.
+      - name: Let sccache use the cache of GitHub Actions
+        uses: actions/github-script@v9
+        with:
+          script: |
+            // What the runner gives an action for the cache service, as it gives it: its address and token, and which protocol it answers, ACTIONS_CACHE_SERVICE_V2 for v2 or ACTIONS_CACHE_URL for v1, as on GitHub Enterprise Server. Without the first, sccache would try v1, find nothing there, and write nothing.
+            for (const name of ['ACTIONS_RESULTS_URL', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_CACHE_SERVICE_V2', 'ACTIONS_CACHE_URL']) {
+              if (process.env[name]) core.exportVariable(name, process.env[name]);
+            }
+            core.exportVariable('SCCACHE_GHA_ENABLED', 'on');
+            if (context.ref.startsWith('refs/tags/')) core.exportVariable('SCCACHE_RECACHE', '1');
+      # GITHUB_TOKEN raises the limit of requests to the API of GitHub, for a script that downloads from there.
+      - run: RUSTC_WRAPPER=$(mise which sccache) scripts/package/windows upstream
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # A write that fails, as to a cache that `sccache` cannot write to, or one that GitHub refuses at too many requests, only counts in the statistics; the warning shows it on the page of the run.
+      - run: |
+          stats=$($(mise which sccache) --show-stats)
+          echo "$stats"
+          errors=$(echo "$stats" | awk '/^Cache write errors/ { print $NF }')
+          [ "${errors:-0}" -eq 0 ] || echo "::warning::sccache failed $errors writes to the cache of GitHub Actions"
+        if: always()
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            dist/*.msi
+            dist/*.exe

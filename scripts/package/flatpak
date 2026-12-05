@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# TEMPLATE MANAGED
+# Builds the Flatpak of the manifest in packaging/flatpak/ into dist/<name>.flatpak, after the last part of its app ID, a bundle that installs with the runtime from Flathub. flatpak-builder takes the runtime and SDK from Flathub where they are missing, and keeps what it built of each module in .flatpak-builder/, where a later build starts. It installs into the system as root, as in CI, and for the user otherwise. In a container or CI, where flatpak-builder cannot mount the FUSE file system with which it shares files between builds, even where /dev/fuse shows, it copies them instead.
+#
+# usage: package/flatpak
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+# The script that prints a line in the format of the logs, found before any cd.
+LOG=$(cd "$(dirname "$0")/.." && pwd)/log
+log() { "$LOG" "$1" package/flatpak "$2"; }
+fail() {
+  log E "$1"
+  exit 1
+}
+
+(($# == 0)) || fail "takes no arguments (usage: package/flatpak)"
+for tool in flatpak flatpak-builder; do
+  command -v "$tool" >/dev/null || fail "$tool not found"
+done
+cd "$ROOT"
+manifests=(packaging/flatpak/*.yml)
+[[ ${#manifests[@]} == 1 && -f ${manifests[0]} ]] || fail "packaging/flatpak/ holds no manifest, or more than one"
+manifest=${manifests[0]}
+id=$(sed -n 's/^id: *//p' "$manifest")
+[[ -n $id ]] || fail "$manifest has no id"
+
+FLATHUB=https://dl.flathub.org/repo/flathub.flatpakrepo
+installation=()
+((EUID == 0)) || installation=(--user)
+fuse=()
+[[ ! -e /.dockerenv && ! -e /run/.containerenv && -z ${CI:-} ]] || fuse=(--disable-rofiles-fuse)
+flatpak remote-add "${installation[@]}" --if-not-exists flathub "$FLATHUB"
+flatpak-builder "${installation[@]}" "${fuse[@]}" --install-deps-from=flathub --force-clean --ccache \
+  --repo=repo build "$manifest"
+mkdir -p dist
+flatpak build-bundle --runtime-repo="$FLATHUB" repo "dist/${id##*.}.flatpak" "$id"

@@ -1,0 +1,75 @@
+# region TEMPLATE MANAGED
+# endregion
+# The Flatpak of FFplayx, which builds the desktop player from its source at UPSTREAM_REF of upstream.env.
+#
+# The GNOME runtime holds WebKitGTK for GTK 3 (webkit2gtk-4.1), which the web view needs, and FFmpeg; its codecs-extra extension, which Flatpak installs with the runtime, adds the codecs that the plain runtime leaves out, such as H.264 and AAC.
+id: org.ciuzhienki.ffplayx
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  # `bindgen` of `ffmpeg-sys-next` loads `libclang`, and asks the `clang` program where its own headers are.
+  - org.freedesktop.Sdk.Extension.llvm21
+command: ffplayx
+rename-desktop-file: ffplayx.desktop
+rename-icon: ffplayx
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # The sound goes through ALSA, which the runtime sends to PulseAudio or PipeWire.
+  - --socket=pulseaudio
+  # Web addresses, remote playlists, and subtitles.
+  - --share=network
+  # As with the RPM: files and folders anywhere, the subtitles next to them, playlists exported next to the tracks, and pictures saved into the pictures folder.
+  - --filesystem=host
+  # Network shares that the GNOME file manager mounts; `host` leaves out the runtime folder that holds them.
+  - --filesystem=xdg-run/gvfs
+modules:
+  # `libxdo`, which the menu shortcuts of the window library link.
+  - name: xdotool
+    no-autogen: true
+    make-args:
+      - PREFIX=/app
+      - WITHOUT_RPATH_FIX=1
+    make-install-args:
+      - PREFIX=/app
+      - INSTALLMAN=/app/share/man
+    cleanup:
+      - /bin
+      - /include
+      - /share/man
+    sources:
+      - type: archive
+        url: https://github.com/jordansissel/xdotool/releases/download/v3.20211022.1/xdotool-3.20211022.1.tar.gz
+        sha256: 96f0facfde6d78eacad35b91b0f46fecd0b35e474c03e00e30da3fdd345f9ada
+
+  - name: ffplayx
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm21/bin
+      env:
+        # cargo-sources.json unpacks the crates under cargo/vendor and points Cargo at them through cargo/config, since `flatpak-builder` builds without network.
+        CARGO_HOME: /run/build/ffplayx/cargo
+        CARGO_NET_OFFLINE: "true"
+        LIBCLANG_PATH: /usr/lib/sdk/llvm21/lib
+        LIBRARY_PATH: /app/lib
+    build-commands:
+      - cargo --offline fetch --manifest-path Cargo.toml --verbose
+      - cargo build --offline --locked --profile dist --no-default-features --features desktop
+      - install -Dm0755 target/dist/ffplayx /app/bin/ffplayx
+      - install -Dm0644 packaging/ffplayx.desktop /app/share/applications/ffplayx.desktop
+      - install -Dm0644 public/icon.svg /app/share/icons/hicolor/scalable/apps/ffplayx.svg
+      - install -Dm0644 public/icon-512.png /app/share/icons/hicolor/512x512/apps/ffplayx.png
+      - install -Dm0644 public/icon-192.png /app/share/icons/hicolor/192x192/apps/ffplayx.png
+      - install -Dm0644 packaging/org.ciuzhienki.ffplayx.metainfo.xml /app/share/metainfo/org.ciuzhienki.ffplayx.metainfo.xml
+      - install -Dm0644 LICENSE.txt /app/share/licenses/ffplayx/LICENSE.txt
+    sources:
+      # UPSTREAM_REF of upstream.env: until the first release, the latest of the main branch; then the tag of a release and its commit, as Flathub requires, which scripts/update/upstream sets.
+      - type: git
+        url: https://github.com/ciuzhienki/ffplayx.git
+        tag: v0.1.0
+        commit: 4878652becc4a12fb53e8d25276476ce3fa9b3df
+      - cargo-sources.json

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- region TEMPLATE MANAGED -->
+<!-- endregion -->
+<!-- The MSI of the Windows desktop player, which scripts/package/windows builds with WiX: `wix build -arch x64 -d Version=<x.y.z> -d Bin=<ffplayx.exe> -d Source=<source of FFplayx> packaging/windows/ffplayx.wxs`. It holds no FFmpeg: the player finds the shared build that `winget` or Scoop installed, as src/ffmpeg_dlls.rs of FFplayx describes. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- The upgrade code stays the same across versions, so that a newer MSI replaces an older one. A new package release of the same version, such as v0.1.0-2 after v0.1.0-1, replaces it too: the version of an MSI has no place for the package release. -->
+  <Package Name="FFplayx" Manufacturer="ciuzhienki" Version="$(Version)" UpgradeCode="85e50cc8-11dc-419d-a1e0-b619bf134f70">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of FFplayx is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="ffplayx.ico" SourceFile="packaging/windows/ffplayx.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ffplayx.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://ffplayx.ciuzhienki.org" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="ffplayx">
+        <Component>
+          <File Source="$(Bin)" Name="ffplayx.exe" KeyPath="yes">
+            <Shortcut Name="FFplayx" Description="Media player with the FFplay spectrogram" Directory="ProgramMenuFolder" WorkingDirectory="INSTALLFOLDER" Icon="ffplayx.ico" />
+          </File>
+          <!-- FFplayx on the command line, as the CLI section of its README.md uses it. -->
+          <Environment Id="Path" Name="PATH" Value="[INSTALLFOLDER]" Part="last" System="yes" Action="set" />
+        </Component>
+        <Component>
+          <File Source="$(Source)/LICENSE.txt" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+  </Package>
+</Wix>
