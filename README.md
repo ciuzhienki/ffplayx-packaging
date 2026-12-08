@@ -13,7 +13,7 @@ This repository builds packages for [FFplayx](https://github.com/ciuzhienki/ffpl
 
 <!-- Optional. Major platform constraints. -->
 
-Packages target Linux (`x86_64`, Flatpak and Fedora RPM) and Windows (`x64`, MSI and standalone executable).
+Packages target Linux (`x86_64` and `aarch64`, Flatpak, Fedora RPM, and Debian and Ubuntu packages) and Windows (`x64` and `arm64`, MSI and standalone executable).
 
 ## Table of Contents
 
@@ -35,7 +35,7 @@ Packages target Linux (`x86_64`, Flatpak and Fedora RPM) and Windows (`x64`, MSI
 
 <!-- How this project works. The mental model that users need, with a small example or diagram, and the terms that Install and Usage rely on. Internal architecture belongs in `CONTRIBUTING.md`. -->
 
-Every package builds the desktop player from the FFplayx version recorded in `upstream.env` (`main` before the first release, then a release tag such as `v0.1.0`), paired with a package release number (`PACKAGE_RELEASE`), reusing desktop metadata and icons directly from FFplayx. CI builds all three formats on every push, pull request, and weekly schedule, and publishes signed releases on tags.
+Every package builds the desktop player from the FFplayx version recorded in `upstream.env` (`main` before the first release, then a release tag such as `v0.1.0`), paired with a package release number (`PACKAGE_RELEASE`), reusing desktop metadata and icons directly from FFplayx. CI builds every format on every push, pull request, and weekly schedule, checks the Flatpak with the Flathub linter, and installs the Debian packages from a signed APT repository on the stable Debian, the latest Ubuntu LTS, and the LTS before it. A tag publishes the Flatpak and Windows packages as a signed release, publishes the APT repository at `apt.ciuzhienki.org`, and has [Copr](https://copr.fedorainfracloud.org/coprs/ciuzhienki/ffplayx/) build and publish the RPM.
 
 <!-- Optional. Cite test results or other evidence under `docs/` to demonstrate the project's advantages. -->
 
@@ -47,7 +47,26 @@ On Windows, install a shared FFmpeg build first with Scoop (`scoop install ffmpe
 
 <!-- The commands that lead to one visible result, with what confirms that they worked. Outline any security considerations, if applicable. -->
 
-Download a package from the latest [release](https://github.com/ciuzhienki/ffplayx-packaging/releases/latest) (or, before the first release, from the artifacts of [CI](https://github.com/ciuzhienki/ffplayx-packaging/actions/workflows/ci.yml)). Verify downloads with `cosign` and `SHA256SUMS`:
+On Fedora, install from [Copr](https://copr.fedorainfracloud.org/coprs/ciuzhienki/ffplayx/), which updates with the system:
+
+```sh
+sudo dnf copr enable ciuzhienki/ffplayx
+sudo dnf install ffplayx
+```
+
+For full codec support (such as H.264 and AAC), swap `ffmpeg-free` for `ffmpeg` from RPM Fusion.
+
+On the stable Debian, the latest Ubuntu LTS, or the LTS before it, add the APT repository, which updates with the system:
+
+```sh
+sudo install -d /etc/apt/keyrings
+curl -fsSL https://apt.ciuzhienki.org/ffplayx-archive-keyring.asc | sudo tee /etc/apt/keyrings/ffplayx-archive-keyring.asc >/dev/null
+printf 'Types: deb\nURIs: https://apt.ciuzhienki.org\nSuites: %s\nComponents: main\nSigned-By: /etc/apt/keyrings/ffplayx-archive-keyring.asc\n' \
+  "$(. /etc/os-release && echo "$VERSION_CODENAME")" | sudo tee /etc/apt/sources.list.d/ffplayx.sources >/dev/null
+sudo apt update && sudo apt install ffplayx
+```
+
+For the Flatpak and Windows packages, download a package from the latest [release](https://github.com/ciuzhienki/ffplayx-packaging/releases/latest) (or, before the first release, from the artifacts of [CI](https://github.com/ciuzhienki/ffplayx-packaging/actions/workflows/ci.yml)). Verify downloads with `cosign` and `SHA256SUMS`:
 
 ```sh
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
@@ -56,9 +75,8 @@ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-- **Flatpak:** `flatpak install --user ffplayx-<version>-x86_64.flatpak`, then `flatpak run org.ciuzhienki.ffplayx` (installs the GNOME runtime from Flathub on first use if needed).
-- **Fedora:** `sudo dnf install ./ffplayx-<version>.x86_64.rpm`. For full codec support (such as H.264 and AAC), swap `ffmpeg-free` for `ffmpeg` from RPM Fusion.
-- **Windows:** Install the MSI or run the standalone `ffplayx-<version>-x64.exe`.
+- **Flatpak:** `flatpak install --user ffplayx-<version>-<release>-<arch>.flatpak`, then `flatpak run org.ciuzhienki.ffplayx` (installs the GNOME runtime from Flathub on first use if needed).
+- **Windows:** Install the MSI, which adds `ffplayx` to the Start menu and `PATH`, or run the standalone `ffplayx-<version>-<release>-<arch>.exe`.
 
 ## Usage
 
@@ -68,14 +86,15 @@ sha256sum -c --ignore-missing SHA256SUMS
 
 Each format can also be built locally with [mise](https://mise.jdx.dev) after `mise trust && mise install && mise run init`:
 
-- **Flatpak:** Run `mise run package:flatpak` with `flatpak-builder` (run `mise run update:crates` first while `upstream.env` points to a branch) to write `dist/ffplayx.flatpak`.
+- **Flatpak:** Run `mise run package:flatpak` with `flatpak-builder` (run `mise run update:crates` first while `upstream.env` points to a branch) to write `dist/ffplayx-<arch>.flatpak`; with `flatpak-builder-lint` or `org.flatpak.Builder` installed, it also runs the Flathub linter.
 - **RPM:** On Fedora, run `mise run package:srpm`, then `sudo dnf builddep dist/*.src.rpm` and `rpmbuild --rebuild dist/*.src.rpm`.
+- **Debian package:** On one of those releases, with Rust from `rustup`, `dpkg-dev`, `debhelper`, and a checkout of FFplayx in `ffplayx/`, run `mise run package:deb -- ffplayx`; as root, it installs the build dependencies itself.
 - **Windows:** In Git Bash with Rust, LLVM, the .NET SDK, and a checkout of FFplayx in `ffplayx/`, run `mise run package:windows -- ffplayx`.
 
 ### Release
 
 1. The daily [Update](.github/workflows/update.yml) workflow opens a pull request when a new FFplayx release or a new GNOME runtime appears, or run `mise run update:upstream -- v<version>` or `mise run update:runtime` locally.
-2. Once CI passes and the change is on `main`, run `mise run release` (which tags `v<version>-<release>`) and `git push --follow-tags` to publish the release and trigger the Copr RPM build. For a packaging-only update to the same FFplayx version, raise `PACKAGE_RELEASE` in `upstream.env` first; the RPM spec takes it, and the version and license of FFplayx, from `scripts/package/srpm`.
+2. Once CI passes on `main`, run `mise run release`, which tags `v<version>-<release>`, and `git push origin v<version>-<release>` to publish the release and the APT repository and trigger the Copr RPM build. For a packaging-only update to the same FFplayx version, raise `PACKAGE_RELEASE` in `upstream.env` first; the RPM spec takes it, and the version and license of FFplayx, from `scripts/package/srpm`.
 
 ## Maintenance
 

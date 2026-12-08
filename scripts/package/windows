@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # region TEMPLATE MANAGED
 # endregion
-# Builds the desktop player for Windows from the source of FFplayx in <source>, and packs it into dist/: an MSI from packaging/windows/ffplayx.wxs, and a bare ffplayx-<version>-x64.exe for Scoop. Neither holds FFmpeg: the build links the newest shared LGPL build of BtbN in the major version of FFmpeg that the `ffmpeg-sys-next` crate of Cargo.lock binds, such as 9 for 9.1.1, and the player finds its DLL files at start in what WinGet or Scoop installed (src/ffmpeg_dlls.rs of FFplayx). It runs in Git Bash, with LLVM, for `bindgen`, and the .NET SDK, for WiX, which it installs and whose Open Source Maintenance Fee agreement it accepts (https://wixtoolset.org/osmf/). GITHUB_TOKEN, if set, raises the limit of requests to the API of GitHub, where BtbN publishes.
+# Builds the desktop player for Windows from the source of FFplayx in <source>, and packs it into dist/: an MSI from packaging/windows/ffplayx.wxs, and a bare ffplayx-<version>-<arch>.exe for Scoop, where <arch> is the architecture that Rust builds for, x64 or arm64. Neither holds FFmpeg: the build links the newest shared LGPL build of BtbN in the major version of FFmpeg that the `ffmpeg-sys-next` crate of Cargo.lock binds, such as 9 for 9.1.1, and the player finds its DLL files at start in what WinGet or Scoop installed (src/ffmpeg_dlls.rs of FFplayx). It runs in Git Bash, with LLVM, for `bindgen`, and the .NET SDK, for WiX, which it installs and whose Open Source Maintenance Fee agreement it accepts (https://wixtoolset.org/osmf/). GITHUB_TOKEN, if set, raises the limit of requests to the API of GitHub, where BtbN publishes.
 #
 # usage: package/windows <source>
 set -euo pipefail
@@ -28,12 +28,20 @@ native() {
   if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi
 }
 
+# The architecture that Rust builds for, as Windows, WiX, and llvm-lib name it, and as BtbN names its builds for it.
+host=$(cd "$source" && rustc -vV | sed -n 's/^host: //p' | tr -d '\r')
+case $host in
+x86_64-*) arch=x64 btbn=win64 ;;
+aarch64-*) arch=arm64 btbn=winarm64 ;;
+*) fail "Rust builds for $host, for which BtbN has no build of FFmpeg" ;;
+esac
+
 # The shared FFmpeg build; build.rs of FFplayx reads the DLL names, such as avcodec-62.dll, which change only with the major version.
 major=$(awk '$0 == "name = \"ffmpeg-sys-next\"" { getline; split($3, v, /[".]/); print v[2]; exit }' "$source/Cargo.lock")
 auth=()
 [[ -z ${GITHUB_TOKEN:-} ]] || auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
 curl -fsSL "${auth[@]}" -o "$work/release.json" https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest
-build=$(jq -r --arg re "^ffmpeg-n$major\\.[0-9]+-latest-win64-lgpl-shared-[0-9.]+\\.zip$" \
+build=$(jq -r --arg re "^ffmpeg-n$major\\.[0-9]+-latest-$btbn-lgpl-shared-[0-9.]+\\.zip$" \
   '.assets[].name | select(test($re))' "$work/release.json" | tr -d '\r' | sort -V | tail -n 1)
 [[ -n $build ]] || fail "BtbN has no shared build of FFmpeg $major"
 # A native jq.exe ends its lines with CRLF in Git Bash.
@@ -58,7 +66,7 @@ for def in "$work/${build%.zip}"/lib/*-[0-9]*.def; do
     printf 'LIBRARY %s\n' "$dll"
     cat "$def"
   } >"$work/$dll.def"
-  "$LIBCLANG_PATH/llvm-lib" -machine:x64 "-def:$(native "$work/$dll.def")" \
+  "$LIBCLANG_PATH/llvm-lib" "-machine:$arch" "-def:$(native "$work/$dll.def")" \
     "-out:$(native "$(dirname "$def")/${dll%-*}.lib")"
 done
 
@@ -86,7 +94,7 @@ started=$(env PATH=/c/Windows/System32 "$exe" --version) ||
 [[ $started == "ffplayx "* ]] || fail "ffplayx.exe --version says $started"
 version=$("$source/scripts/version/rust")
 mkdir -p dist
-wix build -arch x64 -d "Version=$version" -d "Bin=$(native "$source/target/dist/ffplayx.exe")" -d "Source=$(native "$source")" \
-  -o "dist/ffplayx-$version-x64.msi" packaging/windows/ffplayx.wxs
-cp "$source/target/dist/ffplayx.exe" "dist/ffplayx-$version-x64.exe"
-log I "built dist/ffplayx-$version-x64.msi"
+wix build -arch "$arch" -d "Version=$version" -d "Bin=$(native "$source/target/dist/ffplayx.exe")" -d "Source=$(native "$source")" \
+  -o "dist/ffplayx-$version-$arch.msi" packaging/windows/ffplayx.wxs
+cp "$source/target/dist/ffplayx.exe" "dist/ffplayx-$version-$arch.exe"
+log I "built dist/ffplayx-$version-$arch.msi"

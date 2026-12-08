@@ -1,5 +1,5 @@
 # TEMPLATE MANAGED
-# Publishes the packages that packages.yml built in the same run as the release of the tag, such as v0.1.0-1, with scripts/publish; ci.yml calls it for a tag, once every check and package passed, and grants it what it needs: contents: write, to make the release, and id-token: write, for the token of the run that `cosign` signs with. COPR_WEBHOOK, a secret that ci.yml passes on, builds the RPM in Copr.
+# Publishes the packages that packages.yml built in the same run as the release of the tag, such as v0.1.0-1, with scripts/publish; ci.yml calls it for a tag, once every check and package passed, and grants it what it needs: contents: write, to make the release, and id-token: write, for the token of the run that `cosign` signs with. COPR_WEBHOOK, a secret that ci.yml passes on, builds the RPM in Copr. Then it publishes the APT repository that packages.yml made and signed, which replaces the whole site of GitHub Pages: ci.yml grants it pages: write, and the environment github-pages must let a tag of v* deploy, as its settings say.
 name: Release
 
 on:
@@ -25,8 +25,10 @@ jobs:
         with:
           # `goreleaser` checks that the tag is at HEAD, among the tags before it.
           fetch-depth: 0
+      # The packages, whose artifacts are named <format>-<architecture> or <format>-<index>, and no other artifact of the run, such as the site of an APT repository.
       - uses: actions/download-artifact@v8
         with:
+          pattern: "*-*"
           path: dist
           merge-multiple: true
       - uses: jdx/mise-action@v5
@@ -37,3 +39,24 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           COPR_WEBHOOK: ${{ secrets.COPR_WEBHOOK }}
+
+  pages:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: apt
+          path: site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
