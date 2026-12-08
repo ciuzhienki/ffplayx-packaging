@@ -44,10 +44,12 @@ fi
 mapfile -t versioned < <(sed -nE 's/^ *- org\.freedesktop\.Sdk\.Extension\.([a-z]+[0-9]+)$/\1/p' "$manifest")
 ((${#versioned[@]})) || exit 0
 REPO=https://dl.flathub.org/repo
+# The architecture of this machine, as Flatpak names it too, such as x86_64 or aarch64.
+ARCH=$(uname -m)
 # Whether Flathub has a runtime at a branch: the status of its ref, 200 or 404.
 has() {
   local status
-  status=$(curl -sS -o /dev/null -w '%{http_code}' "$REPO/refs/heads/runtime/$1/x86_64/$2") || fail "cannot reach $REPO"
+  status=$(curl -sS -o /dev/null -w '%{http_code}' "$REPO/refs/heads/runtime/$1/$ARCH/$2") || fail "cannot reach $REPO"
   case $status in
   200) return 0 ;;
   404) return 1 ;;
@@ -60,7 +62,7 @@ if [[ $sdk == org.freedesktop.Sdk ]]; then
   base=$version
 else
   # The commit of the SDK holds its metadata, a key file, which names the versions of the Freedesktop SDK that its extensions may have.
-  commit=$(curl -fsS "$REPO/refs/heads/runtime/$sdk/x86_64/$version") || fail "Flathub has no $sdk//$version"
+  commit=$(curl -fsS "$REPO/refs/heads/runtime/$sdk/$ARCH/$version") || fail "Flathub has no $sdk//$version"
   base=$(curl -fsS "$REPO/objects/${commit:0:2}/${commit:2}.commit" | tr -c '[:print:]\n' '\n' |
     awk '/^\[Extension org\.freedesktop\.Sdk\.Extension\]$/ { p = 1; next } /^\[/ { p = 0 } p && /^versions? *=/ { sub(/^[^=]*= */, ""); gsub(/;/, "\n"); print }' |
     sort -V | tail -n 1)

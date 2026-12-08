@@ -1,0 +1,23 @@
+#!/usr/bin/make -f
+# region TEMPLATE MANAGED
+# endregion
+# How the Debian package of FFplayx builds, for debian/rules of its source, where scripts/package/deb puts it: the desktop player, as the RPM builds it, with the same files. `dh` does the rest: it strips the binary, and writes Depends from the libraries that it links.
+%:
+	dh $@
+
+# Cargo, from rustup rather than the release, builds with the crates of Cargo.lock.
+override_dh_auto_build:
+	cargo build --locked --profile dist --no-default-features --features desktop
+
+override_dh_auto_install:
+	install -Dm0755 target/dist/ffplayx debian/ffplayx/usr/bin/ffplayx
+	install -Dm0644 packaging/ffplayx.desktop debian/ffplayx/usr/share/applications/ffplayx.desktop
+	install -Dm0644 public/icon.svg debian/ffplayx/usr/share/icons/hicolor/scalable/apps/ffplayx.svg
+	install -Dm0644 public/icon-512.png debian/ffplayx/usr/share/icons/hicolor/512x512/apps/ffplayx.png
+	install -Dm0644 public/icon-192.png debian/ffplayx/usr/share/icons/hicolor/192x192/apps/ffplayx.png
+	install -Dm0644 packaging/org.ciuzhienki.ffplayx.metainfo.xml debian/ffplayx/usr/share/metainfo/org.ciuzhienki.ffplayx.metainfo.xml
+	desktop-file-validate debian/ffplayx/usr/share/applications/ffplayx.desktop
+	appstreamcli validate --no-net debian/ffplayx/usr/share/metainfo/org.ciuzhienki.ffplayx.metainfo.xml
+
+# No Makefile to test or clean with, and no debug information to compress, which dwz takes badly from Rust.
+override_dh_auto_test override_dh_auto_clean override_dh_dwz:

@@ -5,12 +5,12 @@
 # The GNOME runtime holds WebKitGTK for GTK 3 (webkit2gtk-4.1), which the web view needs, and FFmpeg; its codecs-extra extension, which Flatpak installs with the runtime, adds the codecs that the plain runtime leaves out, such as H.264 and AAC.
 id: org.ciuzhienki.ffplayx
 runtime: org.gnome.Platform
-runtime-version: "50"
+runtime-version: "51"
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
   # `bindgen` of `ffmpeg-sys-next` loads `libclang`, and asks the `clang` program where its own headers are.
-  - org.freedesktop.Sdk.Extension.llvm21
+  - org.freedesktop.Sdk.Extension.llvm23
 command: ffplayx
 rename-desktop-file: ffplayx.desktop
 rename-icon: ffplayx
@@ -49,12 +49,12 @@ modules:
   - name: ffplayx
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm21/bin
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm23/bin
       env:
         # cargo-sources.json unpacks the crates under cargo/vendor and points Cargo at them through cargo/config, since `flatpak-builder` builds without network.
         CARGO_HOME: /run/build/ffplayx/cargo
         CARGO_NET_OFFLINE: "true"
-        LIBCLANG_PATH: /usr/lib/sdk/llvm21/lib
+        LIBCLANG_PATH: /usr/lib/sdk/llvm23/lib
         LIBRARY_PATH: /app/lib
     build-commands:
       - cargo --offline fetch --manifest-path Cargo.toml --verbose
@@ -70,6 +70,6 @@ modules:
       # UPSTREAM_REF of upstream.env: until the first release, the latest of the main branch; then the tag of a release and its commit, as Flathub requires, which scripts/update/upstream sets.
       - type: git
         url: https://github.com/ciuzhienki/ffplayx.git
-        tag: v0.1.0
-        commit: 4878652becc4a12fb53e8d25276476ce3fa9b3df
+        tag: v0.1.1
+        commit: e6f5fce5f63452f36a091d32b432a5df4fbe4424
       - cargo-sources.json

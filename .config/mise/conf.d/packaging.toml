@@ -8,6 +8,10 @@ jq = "latest"
 description = "Make the source RPM of the spec in packaging/rpm/ in dist/, which rpmbuild --rebuild builds, as Copr does"
 run = "scripts/package/srpm"
 
+[tasks."package:deb"]
+description = "Build the Debian package into dist/, on the release of Debian or Ubuntu that it is for, from the source of the upstream project, whose folder follows --"
+run = "scripts/package/deb"
+
 [tasks."package:flatpak"]
 description = "Build the Flatpak of the manifest in packaging/flatpak/ into dist/, with flatpak-builder"
 run = "scripts/package/flatpak"
@@ -31,3 +35,7 @@ run = "scripts/update/runtime"
 [tasks.publish]
 description = "Publish the packages that CI built in dist/ as the release of the tag that follows --, in CI"
 run = "scripts/publish"
+
+[tasks."publish:apt"]
+description = "Make the APT repository of the Debian packages that CI built, signed with the key after -k, in CI: -- -k <key> <dir> <site>"
+run = "scripts/publish-apt"

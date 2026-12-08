@@ -1,0 +1,37 @@
+# region TEMPLATE MANAGED
+# endregion
+# The Debian package of FFplayx, for each release of Debian and Ubuntu that CI builds on, which scripts/package/deb builds from the source of FFplayx at UPSTREAM_REF of upstream.env, with the rules beside this file. Build-Depends lists what the build needs of the release, which CI installs; Rust is not among them, since the build takes it from rustup, as the Rust of a release may be too old. Depends comes from the libraries that the binary links. Maintainer is the one of Git when Copier made the project, license.author or user.name <user.email>, which should be the noreply address of GitHub.
+Source: ffplayx
+Section: video
+Priority: optional
+Maintainer: Zoo <75015912+ciuzhienki@users.noreply.github.com>
+# FFmpeg as the release has it; `bindgen` of `ffmpeg-sys-next` loads `libclang`, and asks the `clang` program where its own headers are. The web view is WebKitGTK for GTK 3, and `libxdo` serves the menu shortcuts of the window library. The rules check the desktop file and the metainfo with the last two.
+Build-Depends: debhelper-compat (= 13),
+               clang,
+               libclang-dev,
+               pkgconf,
+               libavcodec-dev,
+               libavfilter-dev,
+               libavformat-dev,
+               libavutil-dev,
+               libswscale-dev,
+               libasound2-dev,
+               libssl-dev,
+               libgtk-3-dev,
+               libsoup-3.0-dev,
+               libjavascriptcoregtk-4.1-dev,
+               libwebkit2gtk-4.1-dev,
+               libxdo-dev,
+               desktop-file-utils,
+               appstream
+Standards-Version: 4.7.2
+Homepage: https://ffplayx.ciuzhienki.org
+Rules-Requires-Root: no
+
+Package: ffplayx
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, hicolor-icon-theme
+Description: Media player that draws the FFplay spectrogram for music and video
+ FFplayx plays local and remote audio and video with an FFmpeg backend and draws
+ the ffplay -showmode rdft spectrogram, linear or logarithmic frequency bars,
+ playlists, tags, and external or embedded subtitles.
