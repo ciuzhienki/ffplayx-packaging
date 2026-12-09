@@ -1,7 +1,7 @@
 # region TEMPLATE MANAGED
 # endregion
 # Runs `mise run ci`, by the rules of CI in docs/style/general.md, and builds every package of
-# FFplayx at UPSTREAM_REF of upstream.env with packages.yml: on every change, every week, since a new runtime or the main branch of FFplayx can break a build, and when the Update workflow starts it. For a tag such as v0.1.0-1, it publishes them with release.yml: those that the run for the push of its commit to main built and checked, which `mise run release` waits for before it tags; only without such a run, as for a tag pushed by hand before CI passed, does the run for the tag check and build everything itself, from no cache. Once released, the MSI files go to WinGet.
+# FFplayx at UPSTREAM_REF of upstream.env with packages.yml: on every change, every week, since a new runtime or the main branch of FFplayx can break a build, and when the Update workflow starts it. For a tag such as v0.1.0-1, it publishes them with release.yml: those that the run for the push of its commit to main built and checked, which `mise run release` waits for before it tags; only without such a run, as for a tag pushed by hand before CI passed, does the run for the tag check and build everything itself, from no cache. Once released, release.yml sends the MSI files to WinGet.
 name: CI
 
 on:
@@ -52,10 +52,10 @@ jobs:
     secrets:
       APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
 
-  # The Windows packages that packages.yml built, each on a fresh runner of its architecture, as an administrator, by the checks of scripts/test-windows; the release waits for them.
+  # The Windows packages that packages.yml built, each on a fresh runner of its architecture, as an administrator, by the checks of scripts/test-windows; the release waits for them. Each runs once packages.yml ran, even where a package of another format failed, so that one run finds what fails here too; one whose package failed fails at its download.
   windows:
     needs: packages
-    if: ${{ !cancelled() && needs.packages.result == 'success' }}
+    if: ${{ !cancelled() && needs.packages.result != 'skipped' }}
     strategy:
       fail-fast: false
       matrix:
@@ -103,19 +103,4 @@ jobs:
       run: ${{ needs.passed.outputs.run }}
     secrets:
       COPR_WEBHOOK: ${{ secrets.COPR_WEBHOOK }}
-
-  # For a tag, once released: its MSI files go to WinGet, as a pull request to `winget-pkgs` that `scripts/publish-winget` opens with `komac`, which `mise` installs alone, with the secret WINGET_TOKEN.
-  winget:
-    needs: release
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
-        with:
-          install: false
-          cache: false
-      - run: mise exec github:russellbanks/Komac@latest -- scripts/publish-winget "$GITHUB_REF_NAME"
-        env:
-          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}

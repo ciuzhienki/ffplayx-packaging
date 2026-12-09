@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the Windows packages in <dist>, the MSI and the executable that scripts/package/windows built from the source of FFplayx in <source>, on a Windows of their architecture, as an administrator, as a runner of GitHub is; it changes that Windows, so it runs nowhere else. Each check follows a standard rather than a taste:
-# - the MSI, by the ICE rules of Windows Installer, which `wix msi validate` runs;
+# - the MSI, by the ICE rules of Windows Installer, which `wix msi validate` runs, but ICE43 and ICE57, which read a shortcut of the Start menu as per-user even in a per-machine install;
 # - the executable, by the hardening that the Security Development Lifecycle of Microsoft asks of a binary, as BinSkim checks it: ASLR with high entropy, DEP, and Control Flow Guard; and by what it loads: at start only Windows and the Visual C++ runtime, and FFmpeg on first use, every function of which the shared FFmpeg that WinGet installs with it exports;
 # - the install, as winget-pkgs asks of an installer: silent, with no restart, and in Installed apps by the name, publisher, and version that its manifests give; with the files, the shortcut, PATH, which a new terminal finds the player by, App Paths, and the types of file of packaging/media-types.tsv of FFplayx in Open with and Default apps;
 # - a start with a file, with that FFmpeg, which must still run after a while and say no error;
@@ -56,7 +56,8 @@ command -v wix >/dev/null || {
   PATH=$PATH:$HOME/.dotnet/tools
 }
 wix eula accept "wix$(wix --version | cut -d . -f 1)" >/dev/null
-run wix msi validate "$(windows "$msi")" || fail "$(basename "$msi") breaks ICE rules of Windows Installer"
+# All but ICE43 and ICE57, which take the shortcut of the Start menu, beside the executable in Program Files, for data of the user, and so ask for a key path under HKCU: they read ProgramMenuFolder as that of the user whatever ALLUSERS says, which the Package of a scope perMachine sets to 1, so that it lands in the Start menu of every user (wixtoolset/issues#2433). The install below checks where the shortcut lands.
+run wix msi validate -sice ICE43 -sice ICE57 "$(windows "$msi")" || fail "$(basename "$msi") breaks ICE rules of Windows Installer"
 log I "$(basename "$msi") keeps the ICE rules of Windows Installer"
 
 # The executable: its hardening, and what it loads.
@@ -83,7 +84,7 @@ package=manifests/b/BtbN/FFmpeg/LGPL/Shared/$major
 branch=$(api "$package" | jq -r '.[] | select(.type == "dir") | .name' | tr -d '\r' | sort -V | tail -n 1)
 [[ -n $branch ]] || fail "winget-pkgs has no BtbN.FFmpeg.LGPL.Shared.$major"
 latest=$(api "$package/$branch" | jq -r '.[] | select(.type == "dir") | .name' | tr -d '\r' | sort -V | tail -n 1)
-url=$(api "$package/$branch/$latest/BtbN.FFmpeg.LGPL.Shared.$major.$branch.installer.yaml" | jq -r .content | base64 -d |
+url=$(api "$package/$branch/$latest/BtbN.FFmpeg.LGPL.Shared.$major.$branch.installer.yaml" | jq -r .content | tr -d '\r' | base64 -d |
   awk -v arch="$arch" '/Architecture:/ { found = ($NF == arch) } found && /InstallerUrl:/ { print $NF; exit }' | tr -d '\r')
 [[ -n $url ]] || fail "BtbN.FFmpeg.LGPL.Shared.$major.$branch $latest has no installer for $arch"
 curl -fsSL -o "$work/ffmpeg.zip" "$url"
@@ -135,7 +136,7 @@ command=$(psh "(Get-ItemProperty 'HKLM:\\Software\\Classes\\FFplayx.File\\shell\
 [[ $command == '"C:\Program Files\ffplayx\ffplayx.exe" -- "%1"' ]] || fail "FFplayx.File opens with $command"
 [[ $(psh "(Get-ItemProperty 'HKLM:\\Software\\RegisteredApplications').FFplayx") == 'Software\ciuzhienki\FFplayx\Capabilities' ]] || fail "Default apps lacks FFplayx"
 types=$(awk -F'\t' '!/^#/ && NF == 4 { print $1 }' "$source/packaging/media-types.tsv")
-missing=$(psh "'$(tr '\n' ' ' <<<"$types")'.Trim().Split(' ') | Where-Object { -not (Get-ItemProperty \"HKLM:\\Software\\Classes\\.\$_\\OpenWithProgids\" -ErrorAction SilentlyContinue).'FFplayx.File' -or (Get-ItemProperty 'HKLM:\\Software\\ciuzhienki\\FFplayx\\Capabilities\\FileAssociations').\".\$_\" -ne 'FFplayx.File' }")
+missing=$(psh "'$(tr '\n' ' ' <<<"$types")'.Trim().Split(' ') | Where-Object { \$null -eq (Get-ItemProperty \"HKLM:\\Software\\Classes\\.\$_\\OpenWithProgids\" -ErrorAction SilentlyContinue).'FFplayx.File' -or (Get-ItemProperty 'HKLM:\\Software\\ciuzhienki\\FFplayx\\Capabilities\\FileAssociations').\".\$_\" -ne 'FFplayx.File' }")
 [[ -z $missing ]] || fail "Open with or Default apps lacks FFplayx for $(tr '\n' ' ' <<<"$missing")"
 log I "installed $(basename "$msi") as $name $version, with its shortcut, PATH, and $(wc -l <<<"$types") types of file"
 
@@ -156,7 +157,7 @@ install /x "$msi"
 [[ ! -e $folder ]] || fail "$folder is still there"
 [[ ! -e $shortcut ]] || fail "the Start menu still has $name"
 ! grep -qiF 'C:\Program Files\ffplayx' <<<"$(psh "[Environment]::GetEnvironmentVariable('Path', 'Machine')")" || fail "PATH still has $folder"
-left=$(psh "@('HKLM:\\Software\\Classes\\FFplayx.File', 'HKLM:\\Software\\Classes\\Applications\\ffplayx.exe', 'HKLM:\\Software\\ciuzhienki\\FFplayx', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\ffplayx.exe') | Where-Object { Test-Path \$_ }; if ((Get-ItemProperty 'HKLM:\\Software\\RegisteredApplications').FFplayx) { 'RegisteredApplications' }; if ((Get-ItemProperty 'HKLM:\\Software\\Classes\\.mp3\\OpenWithProgids' -ErrorAction SilentlyContinue).'FFplayx.File') { '.mp3' }")
+left=$(psh "@('HKLM:\\Software\\Classes\\FFplayx.File', 'HKLM:\\Software\\Classes\\Applications\\ffplayx.exe', 'HKLM:\\Software\\ciuzhienki\\FFplayx', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\ffplayx.exe') | Where-Object { Test-Path \$_ }; if (\$null -ne (Get-ItemProperty 'HKLM:\\Software\\RegisteredApplications').FFplayx) { 'RegisteredApplications' }; if (\$null -ne (Get-ItemProperty 'HKLM:\\Software\\Classes\\.mp3\\OpenWithProgids' -ErrorAction SilentlyContinue).'FFplayx.File') { '.mp3' }")
 [[ -z $left ]] || fail "the uninstall leaves $(tr '\n' ' ' <<<"$left")"
 log I "uninstalled $name, which left nothing behind"
 
@@ -164,10 +165,10 @@ log I "uninstalled $name, which left nothing behind"
 run "$exe" --register >/dev/null || fail "$(basename "$exe") --register failed"
 command=$(psh "(Get-ItemProperty 'HKCU:\\Software\\Classes\\FFplayx.File\\shell\\open\\command').'(default)'")
 [[ $command == "\"$(windows "$exe")\" -- \"%1\"" ]] || fail "--register opens FFplayx.File with $command"
-missing=$(psh "'$(tr '\n' ' ' <<<"$types")'.Trim().Split(' ') | Where-Object { -not (Get-ItemProperty \"HKCU:\\Software\\Classes\\.\$_\\OpenWithProgids\" -ErrorAction SilentlyContinue).'FFplayx.File' }")
+missing=$(psh "'$(tr '\n' ' ' <<<"$types")'.Trim().Split(' ') | Where-Object { \$null -eq (Get-ItemProperty \"HKCU:\\Software\\Classes\\.\$_\\OpenWithProgids\" -ErrorAction SilentlyContinue).'FFplayx.File' }")
 [[ -z $missing ]] || fail "--register leaves out $(tr '\n' ' ' <<<"$missing")"
 [[ $(psh "(Get-ItemProperty 'HKCU:\\Software\\RegisteredApplications').FFplayx") == 'Software\ciuzhienki\FFplayx\Capabilities' ]] || fail "--register leaves FFplayx out of Default apps"
 run "$exe" --unregister >/dev/null || fail "$(basename "$exe") --unregister failed"
-left=$(psh "@('HKCU:\\Software\\Classes\\FFplayx.File', 'HKCU:\\Software\\Classes\\Applications\\ffplayx.exe', 'HKCU:\\Software\\ciuzhienki\\FFplayx') | Where-Object { Test-Path \$_ }; if ((Get-ItemProperty 'HKCU:\\Software\\RegisteredApplications' -ErrorAction SilentlyContinue).FFplayx) { 'RegisteredApplications' }; if ((Get-ItemProperty 'HKCU:\\Software\\Classes\\.mp3\\OpenWithProgids' -ErrorAction SilentlyContinue).'FFplayx.File') { '.mp3' }")
+left=$(psh "@('HKCU:\\Software\\Classes\\FFplayx.File', 'HKCU:\\Software\\Classes\\Applications\\ffplayx.exe', 'HKCU:\\Software\\ciuzhienki\\FFplayx') | Where-Object { Test-Path \$_ }; if (\$null -ne (Get-ItemProperty 'HKCU:\\Software\\RegisteredApplications' -ErrorAction SilentlyContinue).FFplayx) { 'RegisteredApplications' }; if (\$null -ne (Get-ItemProperty 'HKCU:\\Software\\Classes\\.mp3\\OpenWithProgids' -ErrorAction SilentlyContinue).'FFplayx.File') { '.mp3' }")
 [[ -z $left ]] || fail "--unregister leaves $(tr '\n' ' ' <<<"$left")"
 log I "$(basename "$exe") --register offered it for $(wc -l <<<"$types") types of file, and --unregister took it all back"

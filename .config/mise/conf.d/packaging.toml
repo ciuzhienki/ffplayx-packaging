@@ -32,10 +32,14 @@ run = "scripts/update/crates"
 description = "Move the Flatpak manifest to the latest version of its runtime that the container images of Flathub for CI have"
 run = "scripts/update/runtime"
 
-[tasks.publish]
+[tasks."publish:release"]
 description = "Publish the packages that CI built in dist/ as the release of the tag that follows --, in CI"
-run = "scripts/publish"
+run = "scripts/publish/release"
 
 [tasks."publish:apt"]
 description = "Make the APT repository of the Debian packages that CI built, signed with the key after -k, in CI: -- -k <key> <dir> <site>"
-run = "scripts/publish-apt"
+run = "scripts/publish/apt"
+
+[tasks."publish:winget"]
+description = "Submit the MSI files of the release of the tag that follows -- to WinGet with komac, in CI, or by hand with GITHUB_TOKEN"
+run = "scripts/publish/winget"

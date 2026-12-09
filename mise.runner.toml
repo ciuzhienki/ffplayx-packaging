@@ -4,3 +4,5 @@
 sccache = "latest"
 goreleaser = "latest"
 cosign = "latest"
+# `komac`, for the pull request of a release to `winget-pkgs`.
+"aqua:russellbanks/Komac" = "latest"

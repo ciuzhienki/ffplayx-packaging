@@ -111,6 +111,9 @@ summary=$(scripts/describe "$source" ffplayx summary)
 types=$source/packaging/media-types.tsv
 [[ -f $types ]] || fail "$UPSTREAM_REF of FFplayx has no packaging/media-types.tsv"
 extensions=$(awk -F'\t' '!/^#/ && NF == 4 { print $1 }' "$types" | paste -sd ';')
+# None of them is empty, as they would be where a program of Git Bash ran without doing anything and exited 0, as on the runner windows-11-arm, whose Git Bash runs under emulation (actions/partner-runner-images#169); WiX would then refuse an empty name, but build an MSI with an empty summary or without its types of file.
+[[ -n $title && -n $summary && -n $extensions ]] ||
+  fail "the name ($title), summary ($summary), or types of file ($extensions) of FFplayx came out empty, as when a program of Git Bash does not start on windows-11-arm (hint: run the job again)"
 # The MSI has the package release as the fourth part of its version, such as 0.1.3.2, which Installed apps and WinGet compare, and Windows Installer does not.
 wix build -arch "$arch" -d "Version=$version.$PACKAGE_RELEASE" -d "Name=$title" -d "Summary=$summary" -d "Extensions=$extensions" -d "Bin=$(native "$source/target/dist/ffplayx.exe")" -d "Source=$(native "$source")" \
   -o "dist/ffplayx-$label-$arch.msi" packaging/windows/ffplayx.wxs
