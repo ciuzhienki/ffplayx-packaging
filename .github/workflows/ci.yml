@@ -1,7 +1,7 @@
 # region TEMPLATE MANAGED
 # endregion
 # Runs `mise run ci`, by the rules of CI in docs/style/general.md, and builds every package of
-# FFplayx at UPSTREAM_REF of upstream.env with packages.yml: on every change, every week, since a new runtime or the main branch of FFplayx can break a build, and when the Update workflow starts it. For a tag such as v0.1.0-1, it publishes them with release.yml: those that the run for the push of its commit to main built and checked, which `mise run release` waits for before it tags; only without such a run, as for a tag pushed by hand before CI passed, does the run for the tag check and build everything itself, from no cache.
+# FFplayx at UPSTREAM_REF of upstream.env with packages.yml: on every change, every week, since a new runtime or the main branch of FFplayx can break a build, and when the Update workflow starts it. For a tag such as v0.1.0-1, it publishes them with release.yml: those that the run for the push of its commit to main built and checked, which `mise run release` waits for before it tags; only without such a run, as for a tag pushed by hand before CI passed, does the run for the tag check and build everything itself, from no cache. Once released, the MSI files go to WinGet.
 name: CI
 
 on:
@@ -52,8 +52,45 @@ jobs:
     secrets:
       APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
 
+  # The Windows packages that packages.yml built, each on a fresh runner of its architecture, as an administrator, by the checks of scripts/test-windows; the release waits for them.
+  windows:
+    needs: packages
+    if: ${{ !cancelled() && needs.packages.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The runner's Git turns LF into CRLF, which Bash cannot run in scripts/.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - name: Clone FFplayx
+        run: |
+          . ./upstream.env
+          git clone --depth 1 --branch "$UPSTREAM_REF" "$UPSTREAM_URL" upstream
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: jq
+          cache: false
+      - id: target
+        run: echo "arch=$(echo "$RUNNER_ARCH" | tr '[:upper:]' '[:lower:]')" >>"$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-${{ steps.target.outputs.arch }}
+          path: dist
+      # The token raises the limit of requests to the API of GitHub, for `winget-pkgs`, and lets `gh` download the last release.
+      - run: scripts/test-windows upstream dist
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+
   release:
-    needs: [passed, check, packages]
+    needs: [passed, check, packages, windows]
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && !contains(needs.*.result, 'failure') }}
     permissions:
       contents: write
@@ -66,3 +103,19 @@ jobs:
       run: ${{ needs.passed.outputs.run }}
     secrets:
       COPR_WEBHOOK: ${{ secrets.COPR_WEBHOOK }}
+
+  # For a tag, once released: its MSI files go to WinGet, as a pull request to `winget-pkgs` that `scripts/publish-winget` opens with `komac`, which `mise` installs alone, with the secret WINGET_TOKEN.
+  winget:
+    needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install: false
+          cache: false
+      - run: mise exec github:russellbanks/Komac@latest -- scripts/publish-winget "$GITHUB_REF_NAME"
+        env:
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}

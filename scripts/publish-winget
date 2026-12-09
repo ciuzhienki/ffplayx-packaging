@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Submits the MSI files of the release of <tag>, such as v0.1.2-1, to WinGet as the version that the MSI has, the version of FFplayx with the package release as its fourth part, such as 0.1.2.1, so that a new package release reaches those who installed the last with `winget upgrade`: `komac` downloads them, writes the manifests of the version from those of the last one in winget-pkgs, which keep its dependency on the shared FFmpeg of BtbN, and opens a pull request to winget-pkgs from the fork of the owner of GITHUB_TOKEN, which must be a classic token with public_repo, as `komac` needs. The first version of the package goes to winget-pkgs by hand; until it merges, this warns and submits nothing. Without GITHUB_TOKEN, as in a fork without the secret, it warns and submits nothing.
+#
+# usage: publish-winget <tag>
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+LOG=$ROOT/scripts/log
+log() { "$LOG" "$1" publish-winget "$2"; }
+fail() {
+  log E "$1"
+  exit 1
+}
+cd "$ROOT"
+
+IDENTIFIER=ciuzhienki.FFplayx
+
+(($# == 1)) || fail "usage: publish-winget <tag>"
+[[ $1 =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-([1-9][0-9]*)$ ]] || fail "$1 is not a tag of a release, such as v0.1.2-1"
+version=${BASH_REMATCH[1]} release=${BASH_REMATCH[2]}
+if [[ -z ${GITHUB_TOKEN:-} ]]; then
+  log W "GITHUB_TOKEN is not set, so $1 goes to no WinGet (hint: set the secret WINGET_TOKEN)"
+  exit 0
+fi
+# komac adds a version to a package that winget-pkgs has, as manifests/<initial>/<identifier, a folder for each part>.
+initial=${IDENTIFIER:0:1}
+path=manifests/${initial,,}/${IDENTIFIER//.//}
+if ! curl -fsS -o /dev/null -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/microsoft/winget-pkgs/contents/$path"; then
+  log W "winget-pkgs has no $IDENTIFIER yet, so $1 goes to no WinGet (hint: wait for the pull request of its first version to merge)"
+  exit 0
+fi
+# shellcheck source=upstream.env
+. ./upstream.env
+repository=${GITHUB_REPOSITORY:-ciuzhienki/ffplayx-packaging}
+base=https://github.com/$repository/releases/download/$1
+args=(update "$IDENTIFIER" --version "$version.$release" --submit
+  --urls "$base/ffplayx-$version-$release-x64.msi" "$base/ffplayx-$version-$release-arm64.msi"
+  --release-notes-url "${UPSTREAM_URL%.git}/releases/tag/v$version")
+komac "${args[@]}"
+log I "submitted $IDENTIFIER $version.$release to winget-pkgs"

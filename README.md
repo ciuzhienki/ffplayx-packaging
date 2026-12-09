@@ -43,9 +43,21 @@ Every package builds the desktop player from the FFplayx version recorded in `up
 
 <!-- Optional. What readers install by hand first. -->
 
-On Windows, install a shared FFmpeg build first with Scoop (`scoop install ffmpeg-shared`) or WinGet (`winget install BtbN.FFmpeg.LGPL.Shared.9.0`).
-
 <!-- The commands that lead to one visible result, with what confirms that they worked. Outline any security considerations, if applicable. -->
+
+On Windows, install with WinGet, which installs the shared FFmpeg of BtbN that FFplayx loads first, and updates with `winget upgrade`:
+
+```powershell
+winget install ciuzhienki.FFplayx
+```
+
+Or, without administrator rights, with Scoop from [`scoop-bucket`](https://github.com/ciuzhienki/scoop-bucket), with a shared FFmpeg 9 unless one is installed, and update with `scoop update *`:
+
+```powershell
+scoop bucket add ciuzhienki https://github.com/ciuzhienki/scoop-bucket
+scoop install ciuzhienki/ffmpeg-shared-9
+scoop install ciuzhienki/ffplayx
+```
 
 On Fedora, install from [Copr](https://copr.fedorainfracloud.org/coprs/ciuzhienki/ffplayx/), which updates with the system:
 
@@ -76,7 +88,7 @@ sha256sum -c --ignore-missing SHA256SUMS
 ```
 
 - **Flatpak:** `flatpak install --user ffplayx-<version>-<release>-<arch>.flatpak`, then `flatpak run org.ciuzhienki.ffplayx` (installs the GNOME runtime from Flathub on first use if needed).
-- **Windows:** Install the MSI, which adds `ffplayx` to the Start menu and `PATH`, or run the standalone `ffplayx-<version>-<release>-<arch>.exe`.
+- **Windows:** Install a shared FFmpeg 9 first, with `winget install BtbN.FFmpeg.LGPL.Shared.9.0` or `scoop install ffmpeg-shared`, and the Visual C++ runtime unless another program did, with `winget install Microsoft.VCRedist.2015+.x64` (or `.arm64`). Then install the MSI, which adds `ffplayx` to the Start menu and `PATH` and offers it in Open with, or run the standalone `ffplayx-<version>-<release>-<arch>.exe`, which `ffplayx --register` offers in Open with for the current user.
 - **RPM or Debian package:** `sudo dnf install ./ffplayx-<version>-<release>.<dist>.<arch>.rpm`, or `sudo apt install ./ffplayx_<version>-<release>~<system>_<arch>.deb`, where `<system>`, such as `debian.13~trixie`, names the release of Debian or Ubuntu that the package is for.
 
 ## Usage
@@ -95,7 +107,7 @@ Each format can also be built locally with [mise](https://mise.jdx.dev) after `m
 ### Release
 
 1. The daily [Update](.github/workflows/update.yml) workflow opens a pull request when a new FFplayx release or a new GNOME runtime appears, or run `mise run update:upstream -- v<version>` or `mise run update:runtime` locally.
-2. Once CI passes on `main`, run `mise run release`, which tags `v<version>-<release>`, and `git push origin v<version>-<release>` to publish the release and the APT repository and trigger the Copr RPM build. For a packaging-only update to the same FFplayx version, raise `PACKAGE_RELEASE` in `upstream.env` first; the RPM spec takes it, and the version and license of FFplayx, from `scripts/package/srpm`.
+2. Once CI passes on `main`, run `mise run release`, which tags `v<version>-<release>`, and `git push origin v<version>-<release>` to publish the release and the APT repository, trigger the Copr RPM build, and open a pull request of the version to WinGet; the Scoop bucket takes the release in its own daily update. For a packaging-only update to the same FFplayx version, raise `PACKAGE_RELEASE` in `upstream.env` first; the RPM spec takes it, and the version and license of FFplayx, from `scripts/package/srpm`.
 
 ## Maintenance
 

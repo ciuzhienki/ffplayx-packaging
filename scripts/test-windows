@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# Checks the Windows packages in <dist>, the MSI and the executable that scripts/package/windows built from the source of FFplayx in <source>, on a Windows of their architecture, as an administrator, as a runner of GitHub is; it changes that Windows, so it runs nowhere else. Each check follows a standard rather than a taste:
+# - the MSI, by the ICE rules of Windows Installer, which `wix msi validate` runs;
+# - the executable, by the hardening that the Security Development Lifecycle of Microsoft asks of a binary, as BinSkim checks it: ASLR with high entropy, DEP, and Control Flow Guard; and by what it loads: at start only Windows and the Visual C++ runtime, and FFmpeg on first use, every function of which the shared FFmpeg that WinGet installs with it exports;
+# - the install, as winget-pkgs asks of an installer: silent, with no restart, and in Installed apps by the name, publisher, and version that its manifests give; with the files, the shortcut, PATH, which a new terminal finds the player by, App Paths, and the types of file of packaging/media-types.tsv of FFplayx in Open with and Default apps;
+# - a start with a file, with that FFmpeg, which must still run after a while and say no error;
+# - an upgrade over the last release of the same architecture, which leaves one FFplayx in Installed apps;
+# - the uninstall, as the policies of the Microsoft Store ask of a desktop app: silent, and leaving nothing that the install made;
+# - the bare executable, whose --register offers it for those types for the user alone, as for Scoop, and whose --unregister takes back all of it.
+#
+# usage: test-windows <source> <dist>
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+LOG=$ROOT/scripts/log
+log() { "$LOG" "$1" test-windows "$2"; }
+fail() {
+  log E "$1"
+  exit 1
+}
+
+(($# == 2)) || fail "usage: test-windows <source> <dist>"
+source=$(cd "$1" && pwd)
+dist=$(cd "$2" && pwd)
+for tool in curl jq powershell; do
+  command -v "$tool" >/dev/null || fail "$tool not found"
+done
+cd "$ROOT"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# A program of Windows takes paths of Windows, and Git Bash leaves its arguments alone, such as /qn.
+windows() { cygpath -w "$1"; }
+run() { MSYS2_ARG_CONV_EXCL='*' "$@"; }
+psh() { powershell -NoProfile -NonInteractive -Command "$1" | tr -d '\r'; }
+
+# RUNNER_ARCH of GitHub, as Git Bash may run emulated, as x64 on Arm.
+case ${RUNNER_ARCH:-${PROCESSOR_ARCHITECTURE:-}} in
+X64 | AMD64) arch=x64 ;;
+ARM64) arch=arm64 ;;
+*) fail "no packages for ${RUNNER_ARCH:-${PROCESSOR_ARCHITECTURE:-this machine}}" ;;
+esac
+msis=("$dist"/ffplayx-*-"$arch".msi) exes=("$dist"/ffplayx-*-"$arch".exe)
+[[ -f ${msis[0]} && -f ${exes[0]} ]] || fail "$dist holds no MSI and executable for $arch (hint: download the artifact windows-$arch)"
+msi=${msis[0]} exe=${exes[0]}
+version=$("$source/scripts/version/rust")
+# The version of the MSI, with the package release as its fourth part, as Installed apps shows it.
+# shellcheck source=upstream.env
+. ./upstream.env
+version+=.$PACKAGE_RELEASE
+name=$(scripts/describe "$source" ffplayx name)
+llvm=${LIBCLANG_PATH:-C:/Program Files/LLVM/bin}
+
+# The MSI, by the ICE rules.
+command -v wix >/dev/null || {
+  dotnet tool install --global wix >/dev/null
+  PATH=$PATH:$HOME/.dotnet/tools
+}
+wix eula accept "wix$(wix --version | cut -d . -f 1)" >/dev/null
+run wix msi validate "$(windows "$msi")" || fail "$(basename "$msi") breaks ICE rules of Windows Installer"
+log I "$(basename "$msi") keeps the ICE rules of Windows Installer"
+
+# The executable: its hardening, and what it loads.
+headers=$("$llvm/llvm-readobj" --file-headers "$(windows "$exe")" | tr -d '\r')
+for flag in DYNAMIC_BASE HIGH_ENTROPY_VA NX_COMPAT GUARD_CF; do
+  grep -q "IMAGE_DLL_CHARACTERISTICS_$flag" <<<"$headers" || fail "$(basename "$exe") lacks $flag (hint: see RUSTFLAGS in scripts/package/windows)"
+done
+imports=$("$llvm/llvm-readobj" --coff-imports "$(windows "$exe")" | tr -d '\r')
+direct=$(sed -n '/^Import {/,/^}/ s/^ *Name: //p' <<<"$imports")
+delayed=$(sed -n '/^DelayImport {/,/^}/ s/^ *Name: //p' <<<"$imports")
+# Windows itself, its runtime of C, and the Visual C++ runtime, which WinGet installs with FFplayx.
+unexpected=$(grep -viE '^(api-ms-win-[a-z0-9-]+|advapi32|bcrypt|bcryptprimitives|combase|comctl32|comdlg32|crypt32|dwmapi|gdi32|imm32|kernel32|mmdevapi|ntdll|ole32|oleaut32|propsys|secur32|setupapi|shell32|shlwapi|user32|userenv|uxtheme|version|winmm|ws2_32|vcruntime140|vcruntime140_1)\.dll$' <<<"$direct" || true)
+[[ -z $unexpected ]] || fail "$(basename "$exe") loads at start what Windows may lack: $(tr '\n' ' ' <<<"$unexpected")"
+unexpected=$(grep -viE '^(avcodec|avfilter|avformat|avutil|swresample|swscale)-[0-9]+\.dll$' <<<"$delayed" || true)
+[[ -z $unexpected ]] || fail "$(basename "$exe") delays loading what is not FFmpeg: $(tr '\n' ' ' <<<"$unexpected")"
+log I "$(basename "$exe") has ASLR, DEP, and Control Flow Guard, and loads Windows and the Visual C++ runtime at start, and FFmpeg on first use"
+
+# The shared FFmpeg that WinGet installs with FFplayx: the latest version of the latest branch of its major version in winget-pkgs.
+major=$(awk '$0 == "name = \"ffmpeg-sys-next\"" { getline; split($3, v, /[".]/); print v[2]; exit }' "$source/Cargo.lock")
+auth=()
+[[ -z ${GITHUB_TOKEN:-} ]] || auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+api() { curl -fsSL "${auth[@]}" "https://api.github.com/repos/microsoft/winget-pkgs/contents/$1"; }
+package=manifests/b/BtbN/FFmpeg/LGPL/Shared/$major
+branch=$(api "$package" | jq -r '.[] | select(.type == "dir") | .name' | tr -d '\r' | sort -V | tail -n 1)
+[[ -n $branch ]] || fail "winget-pkgs has no BtbN.FFmpeg.LGPL.Shared.$major"
+latest=$(api "$package/$branch" | jq -r '.[] | select(.type == "dir") | .name' | tr -d '\r' | sort -V | tail -n 1)
+url=$(api "$package/$branch/$latest/BtbN.FFmpeg.LGPL.Shared.$major.$branch.installer.yaml" | jq -r .content | base64 -d |
+  awk -v arch="$arch" '/Architecture:/ { found = ($NF == arch) } found && /InstallerUrl:/ { print $NF; exit }' | tr -d '\r')
+[[ -n $url ]] || fail "BtbN.FFmpeg.LGPL.Shared.$major.$branch $latest has no installer for $arch"
+curl -fsSL -o "$work/ffmpeg.zip" "$url"
+unzip -q "$work/ffmpeg.zip" -d "$work/ffmpeg"
+ffmpeg=$(dirname "$(find "$work/ffmpeg" -name 'ffmpeg.exe' -print -quit)")
+lib=$ffmpeg/../lib
+while IFS= read -r function; do
+  dll=$(sed -n "/^DelayImport {/,/^}/ { /^ *Name: /h; /Symbol: $function /{ x; s/^ *Name: //p; } }" <<<"$imports" | head -n 1)
+  grep -qE "^\s*$function(\s|@|$)" "$lib/${dll%.dll}.def" ||
+    fail "$(basename "$exe") calls $function of $dll, which FFmpeg $latest of WinGet lacks (hint: build against the FFmpeg that WinGet installs)"
+done < <(sed -n '/^DelayImport {/,/^}/ s/^ *Symbol: \([^ ]*\) .*/\1/p' <<<"$imports")
+log I "FFmpeg $latest of WinGet exports every function of FFmpeg that $(basename "$exe") calls"
+
+# The install, and what it made.
+installed() {
+  psh "Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object DisplayName -eq '$name' | ForEach-Object { \"\$(\$_.DisplayName)|\$(\$_.Publisher)|\$(\$_.DisplayVersion)\" }"
+}
+install() {
+  local code
+  code=$(psh "(Start-Process msiexec -ArgumentList '$1 \"$(windows "$2")\" /qn /norestart /l*v \"$(windows "$work/msi.log")\"' -Wait -PassThru).ExitCode")
+  [[ $code == 0 ]] || {
+    tail -n 40 "$work/msi.log" | iconv -f UTF-16LE -t UTF-8 2>/dev/null || true
+    fail "msiexec $1 $(basename "$2") ended with $code, not 0 (hint: 3010 asks for a restart, which an installer must not)"
+  }
+}
+# The previous release of the same architecture, if any, which the install upgrades.
+previous=$(gh release list --repo "${GITHUB_REPOSITORY:-ciuzhienki/ffplayx-packaging}" --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)
+if [[ -n $previous ]] && gh release download "$previous" --repo "${GITHUB_REPOSITORY:-ciuzhienki/ffplayx-packaging}" --pattern "*-$arch.msi" --dir "$work/previous" 2>/dev/null; then
+  install /i "$(find "$work/previous" -name '*.msi' -print -quit)"
+  log I "installed $previous, which $(basename "$msi") upgrades"
+else
+  log W "no release with an MSI for $arch, so no upgrade is checked"
+fi
+install /i "$msi"
+entries=$(installed)
+[[ $entries == "$name|ciuzhienki|$version" ]] || fail "Installed apps holds $(tr '\n' ' ' <<<"$entries"), not one $name of ciuzhienki at $version"
+folder="C:/Program Files/ffplayx"
+shortcut="C:/ProgramData/Microsoft/Windows/Start Menu/Programs/$name.lnk"
+[[ -f $folder/ffplayx.exe ]] || fail "$folder holds no ffplayx.exe"
+[[ -f $shortcut ]] || fail "the Start menu has no $name"
+path=$(psh "[Environment]::GetEnvironmentVariable('Path', 'Machine')")
+grep -qiF 'C:\Program Files\ffplayx' <<<"$path" || fail "PATH lacks $folder"
+# A terminal opened after the install, with PATH as Windows keeps it, finds the player by name, and so do Run of Windows and `start`, by App Paths.
+resolved=$(psh "\$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User'); (Get-Command ffplayx -CommandType Application | Select-Object -First 1).Source")
+[[ $resolved == 'C:\Program Files\ffplayx\ffplayx.exe' ]] || fail "a new terminal finds ffplayx at ${resolved:-nowhere}"
+app=$(psh "(Get-ItemProperty 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\ffplayx.exe').'(default)'")
+[[ $app == 'C:\Program Files\ffplayx\ffplayx.exe' ]] || fail "Run of Windows finds ffplayx at ${app:-nowhere}"
+command=$(psh "(Get-ItemProperty 'HKLM:\\Software\\Classes\\FFplayx.File\\shell\\open\\command').'(default)'")
+[[ $command == '"C:\Program Files\ffplayx\ffplayx.exe" -- "%1"' ]] || fail "FFplayx.File opens with $command"
+[[ $(psh "(Get-ItemProperty 'HKLM:\\Software\\RegisteredApplications').FFplayx") == 'Software\ciuzhienki\FFplayx\Capabilities' ]] || fail "Default apps lacks FFplayx"
+types=$(awk -F'\t' '!/^#/ && NF == 4 { print $1 }' "$source/packaging/media-types.tsv")
+missing=$(psh "'$(tr '\n' ' ' <<<"$types")'.Trim().Split(' ') | Where-Object { -not (Get-ItemProperty \"HKLM:\\Software\\Classes\\.\$_\\OpenWithProgids\" -ErrorAction SilentlyContinue).'FFplayx.File' -or (Get-ItemProperty 'HKLM:\\Software\\ciuzhienki\\FFplayx\\Capabilities\\FileAssociations').\".\$_\" -ne 'FFplayx.File' }")
+[[ -z $missing ]] || fail "Open with or Default apps lacks FFplayx for $(tr '\n' ' ' <<<"$missing")"
+log I "installed $(basename "$msi") as $name $version, with its shortcut, PATH, and $(wc -l <<<"$types") types of file"
+
+# A start with a file, with the FFmpeg of WinGet, where FFMPEG_DIR of Scoop points the player.
+"$ffmpeg/ffmpeg.exe" -nostdin -hide_banner -loglevel error -f lavfi -i "sine=f=440:d=60" "$work/tone.wav"
+FFMPEG_DIR=$(windows "$ffmpeg/..") "$folder/ffplayx.exe" -- "$(windows "$work/tone.wav")" 2>"$work/stderr" &
+player=$!
+sleep 20
+kill -0 "$player" 2>/dev/null || fail "ffplayx.exe ended within 20 seconds: $(tr -d '\r' <"$work/stderr")"
+! grep -q '^E ffplayx' "$work/stderr" || fail "ffplayx.exe says $(tr -d '\r' <"$work/stderr")"
+run taskkill /F /IM ffplayx.exe >/dev/null
+wait "$player" 2>/dev/null || true
+log I "ffplayx.exe played a file with FFmpeg $latest of WinGet for 20 seconds"
+
+# The uninstall, which leaves nothing that the install made.
+install /x "$msi"
+[[ -z $(installed) ]] || fail "Installed apps still holds $name"
+[[ ! -e $folder ]] || fail "$folder is still there"
+[[ ! -e $shortcut ]] || fail "the Start menu still has $name"
+! grep -qiF 'C:\Program Files\ffplayx' <<<"$(psh "[Environment]::GetEnvironmentVariable('Path', 'Machine')")" || fail "PATH still has $folder"
+left=$(psh "@('HKLM:\\Software\\Classes\\FFplayx.File', 'HKLM:\\Software\\Classes\\Applications\\ffplayx.exe', 'HKLM:\\Software\\ciuzhienki\\FFplayx', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\ffplayx.exe') | Where-Object { Test-Path \$_ }; if ((Get-ItemProperty 'HKLM:\\Software\\RegisteredApplications').FFplayx) { 'RegisteredApplications' }; if ((Get-ItemProperty 'HKLM:\\Software\\Classes\\.mp3\\OpenWithProgids' -ErrorAction SilentlyContinue).'FFplayx.File') { '.mp3' }")
+[[ -z $left ]] || fail "the uninstall leaves $(tr '\n' ' ' <<<"$left")"
+log I "uninstalled $name, which left nothing behind"
+
+# The bare executable, as Scoop installs it, offers itself for the user alone with --register, and --unregister takes it back.
+run "$exe" --register >/dev/null || fail "$(basename "$exe") --register failed"
+command=$(psh "(Get-ItemProperty 'HKCU:\\Software\\Classes\\FFplayx.File\\shell\\open\\command').'(default)'")
+[[ $command == "\"$(windows "$exe")\" -- \"%1\"" ]] || fail "--register opens FFplayx.File with $command"
+missing=$(psh "'$(tr '\n' ' ' <<<"$types")'.Trim().Split(' ') | Where-Object { -not (Get-ItemProperty \"HKCU:\\Software\\Classes\\.\$_\\OpenWithProgids\" -ErrorAction SilentlyContinue).'FFplayx.File' }")
+[[ -z $missing ]] || fail "--register leaves out $(tr '\n' ' ' <<<"$missing")"
+[[ $(psh "(Get-ItemProperty 'HKCU:\\Software\\RegisteredApplications').FFplayx") == 'Software\ciuzhienki\FFplayx\Capabilities' ]] || fail "--register leaves FFplayx out of Default apps"
+run "$exe" --unregister >/dev/null || fail "$(basename "$exe") --unregister failed"
+left=$(psh "@('HKCU:\\Software\\Classes\\FFplayx.File', 'HKCU:\\Software\\Classes\\Applications\\ffplayx.exe', 'HKCU:\\Software\\ciuzhienki\\FFplayx') | Where-Object { Test-Path \$_ }; if ((Get-ItemProperty 'HKCU:\\Software\\RegisteredApplications' -ErrorAction SilentlyContinue).FFplayx) { 'RegisteredApplications' }; if ((Get-ItemProperty 'HKCU:\\Software\\Classes\\.mp3\\OpenWithProgids' -ErrorAction SilentlyContinue).'FFplayx.File') { '.mp3' }")
+[[ -z $left ]] || fail "--unregister leaves $(tr '\n' ' ' <<<"$left")"
+log I "$(basename "$exe") --register offered it for $(wc -l <<<"$types") types of file, and --unregister took it all back"

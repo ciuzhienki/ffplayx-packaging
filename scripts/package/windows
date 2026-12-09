@@ -70,8 +70,8 @@ for def in "$work/${build%.zip}"/lib/*-[0-9]*.def; do
     "-out:$(native "$(dirname "$def")/${dll%-*}.lib")"
 done
 
-# The main thread of a Windows program gets 1 MiB of stack, which the build script of `ffmpeg-sys-next` overflows while `bindgen` reads the FFmpeg headers; this gives the build scripts, and the player, the 8 MiB of Linux. Without --target, RUSTFLAGS reaches the build scripts too.
-(cd "$source" && RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=/STACK:8388608" \
+# The main thread of a Windows program gets 1 MiB of stack, which the build script of `ffmpeg-sys-next` overflows while `bindgen` reads the FFmpeg headers; this gives the build scripts, and the player, the 8 MiB of Linux. Without --target, RUSTFLAGS reaches the build scripts too. Control Flow Guard, which the Security Development Lifecycle of Microsoft asks of a binary, as scripts/test-windows checks; the Visual C++ runtime stays a library of its own, which WinGet installs with the player.
+(cd "$source" && RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=/STACK:8388608 -C control-flow-guard" \
   cargo build --locked --profile dist --no-default-features --features desktop)
 
 command -v wix >/dev/null || {
@@ -107,7 +107,12 @@ label+=-$PACKAGE_RELEASE
 mkdir -p dist
 title=$(scripts/describe "$source" ffplayx name)
 summary=$(scripts/describe "$source" ffplayx summary)
-wix build -arch "$arch" -d "Version=$version" -d "Name=$title" -d "Summary=$summary" -d "Bin=$(native "$source/target/dist/ffplayx.exe")" -d "Source=$(native "$source")" \
+# The types of file that FFplayx opens, as packaging/media-types.tsv of its source names them, which the MSI offers it for.
+types=$source/packaging/media-types.tsv
+[[ -f $types ]] || fail "$UPSTREAM_REF of FFplayx has no packaging/media-types.tsv"
+extensions=$(awk -F'\t' '!/^#/ && NF == 4 { print $1 }' "$types" | paste -sd ';')
+# The MSI has the package release as the fourth part of its version, such as 0.1.3.2, which Installed apps and WinGet compare, and Windows Installer does not.
+wix build -arch "$arch" -d "Version=$version.$PACKAGE_RELEASE" -d "Name=$title" -d "Summary=$summary" -d "Extensions=$extensions" -d "Bin=$(native "$source/target/dist/ffplayx.exe")" -d "Source=$(native "$source")" \
   -o "dist/ffplayx-$label-$arch.msi" packaging/windows/ffplayx.wxs
 cp "$source/target/dist/ffplayx.exe" "dist/ffplayx-$label-$arch.exe"
 log I "built dist/ffplayx-$label-$arch.msi"

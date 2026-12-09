@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- region TEMPLATE MANAGED -->
 <!-- endregion -->
-<!-- The MSI of the Windows desktop player, which scripts/package/windows builds with WiX: `wix build -arch x64 -d Version=<x.y.z> -d Name=<name> -d Summary=<summary> -d Bin=<ffplayx.exe> -d Source=<source of FFplayx> packaging/windows/ffplayx.wxs`. It holds no FFmpeg: the player finds the shared build that `winget` or Scoop installed, as src/ffmpeg_dlls.rs of FFplayx describes. -->
+<!-- The MSI of the Windows desktop player, which scripts/package/windows builds with WiX: `wix build -arch x64 -d Version=<x.y.z.release> -d Name=<name> -d Summary=<summary> -d Extensions=<extension;...> -d Bin=<ffplayx.exe> -d Source=<source of FFplayx> packaging/windows/ffplayx.wxs`. It holds no FFmpeg: the player finds the shared build that `winget` or Scoop installed, as src/ffmpeg_dlls.rs of FFplayx describes. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <!-- The upgrade code stays the same across versions, so that a newer MSI replaces an older one. A new package release of the same version, such as v0.1.0-2 after v0.1.0-1, replaces it too: the version of an MSI has no place for the package release. -->
+  <!-- The upgrade code stays the same across versions, so that a newer MSI replaces an older one. A new package release of the same version, such as v0.1.0-2 after v0.1.0-1, replaces it too: the package release is the fourth part of the version, such as 0.1.0.2, which Windows Installer leaves out when it compares versions, and which Installed apps and WinGet show and compare. -->
   <Package Name="$(Name)" Manufacturer="ciuzhienki" Version="$(Version)" UpgradeCode="85e50cc8-11dc-419d-a1e0-b619bf134f70">
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of $(Name) is already installed." />
     <MediaTemplate EmbedCab="yes" />
@@ -16,11 +16,36 @@
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="ffplayx">
         <Component>
-          <File Source="$(Bin)" Name="ffplayx.exe" KeyPath="yes">
+          <File Id="ffplayx.exe" Source="$(Bin)" Name="ffplayx.exe" KeyPath="yes">
             <Shortcut Name="$(Name)" Description="$(Summary)" Directory="ProgramMenuFolder" WorkingDirectory="INSTALLFOLDER" Icon="ffplayx.ico" />
           </File>
           <!-- FFplayx on the command line, as the CLI section of its README.md uses it. -->
           <Environment Id="Path" Name="PATH" Value="[INSTALLFOLDER]" Part="last" System="yes" Action="set" />
+          <!-- FFplayx by name in Run of Windows and to `start`, which read App Paths rather than PATH, and which a terminal opened before the install finds too. -->
+          <RegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\ffplayx.exe">
+            <RegistryValue Type="string" Value="[#ffplayx.exe]" />
+            <RegistryValue Name="Path" Type="string" Value="[INSTALLFOLDER]" />
+          </RegistryKey>
+          <!-- The files that FFplayx opens, as packaging/media-types.tsv of its source names them, which scripts/package/windows gives as Extensions: in Open with of each, and among the apps that Default apps of Settings offers for it, with no default taken from another app, as Windows wants of an installer; Windows reads the names of the values under OpenWithProgids and SupportedTypes, and not what they hold. Each opens in a window of its own, after the end of the options of the command line, so that a file whose name starts with a hyphen is no option. -->
+          <RegistryKey Root="HKLM" Key="Software\Classes\FFplayx.File">
+            <RegistryValue Type="string" Value="$(Name)" />
+            <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[#ffplayx.exe]&quot;,0" />
+            <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#ffplayx.exe]&quot; -- &quot;%1&quot;" />
+          </RegistryKey>
+          <RegistryKey Root="HKLM" Key="Software\Classes\Applications\ffplayx.exe">
+            <RegistryValue Name="FriendlyAppName" Type="string" Value="$(Name)" />
+            <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#ffplayx.exe]&quot; -- &quot;%1&quot;" />
+          </RegistryKey>
+          <RegistryKey Root="HKLM" Key="Software\ciuzhienki\FFplayx\Capabilities">
+            <RegistryValue Name="ApplicationName" Type="string" Value="$(Name)" />
+            <RegistryValue Name="ApplicationDescription" Type="string" Value="$(Summary)" />
+          </RegistryKey>
+          <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="FFplayx" Type="string" Value="Software\ciuzhienki\FFplayx\Capabilities" />
+          <?foreach Extension in $(Extensions) ?>
+          <RegistryValue Root="HKLM" Key="Software\Classes\.$(Extension)\OpenWithProgids" Name="FFplayx.File" Type="string" Value="FFplayx.File" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\Applications\ffplayx.exe\SupportedTypes" Name=".$(Extension)" Type="string" Value="FFplayx.File" />
+          <RegistryValue Root="HKLM" Key="Software\ciuzhienki\FFplayx\Capabilities\FileAssociations" Name=".$(Extension)" Type="string" Value="FFplayx.File" />
+          <?endforeach?>
         </Component>
         <Component>
           <File Source="$(Source)/LICENSE.txt" />
