@@ -45,6 +45,12 @@ modules:
       - type: archive
         url: https://github.com/jordansissel/xdotool/releases/download/v3.20211022.1/xdotool-3.20211022.1.tar.gz
         sha256: 96f0facfde6d78eacad35b91b0f46fecd0b35e474c03e00e30da3fdd345f9ada
+        # Flathub's external data checker proposes each new release of `xdotool`, with its checksum, in a pull request.
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/jordansissel/xdotool/releases/latest
+          version-query: .tag_name | sub("^v"; "")
+          url-query: .assets[] | select(.name == "xdotool-" + $version + ".tar.gz") | .browser_download_url
 
   - name: ffplayx
     buildsystem: simple
@@ -70,6 +76,6 @@ modules:
       # UPSTREAM_REF of upstream.env: until the first release, the latest of the main branch; then the tag of a release and its commit, as Flathub requires, which scripts/update/upstream sets.
       - type: git
         url: https://github.com/ciuzhienki/ffplayx.git
-        tag: v0.1.1
-        commit: e6f5fce5f63452f36a091d32b432a5df4fbe4424
+        tag: v0.1.2
+        commit: f850fc396e3258c1cc8194a10c9039ab15545c3c
       - cargo-sources.json

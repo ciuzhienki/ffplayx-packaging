@@ -10,7 +10,8 @@
 Name:           ffplayx
 Version:        %{upstream_version}
 Release:        %{?snapshot:0.}%{pkgrel}%{?snapshot:.%{snapshot}}%{?dist}
-Summary:        Media player that draws the FFplay spectrogram for music and video
+# scripts/package/srpm defines the summary, and puts the description in place of %{upstream_description}, from the AppStream file of FFplayx, as scripts/describe reads it.
+Summary:        %{upstream_summary}
 # FFplayx itself; the crates that it builds into the binary have their own, in vendor/.
 License:        %{upstream_license}
 URL:            https://ffplayx.ciuzhienki.org
@@ -40,9 +41,7 @@ BuildRequires:  appstream
 Requires:       hicolor-icon-theme
 
 %description
-FFplayx plays local and remote audio and video with an FFmpeg backend and draws
-the ffplay -showmode rdft spectrogram, linear or logarithmic frequency bars,
-playlists, tags, and external or embedded subtitles.
+%{upstream_description}
 
 %prep
 %autosetup -a 1

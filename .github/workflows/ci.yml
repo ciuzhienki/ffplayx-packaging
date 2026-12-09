@@ -1,7 +1,7 @@
 # region TEMPLATE MANAGED
 # endregion
 # Runs `mise run ci`, by the rules of CI in docs/style/general.md, and builds every package of
-# FFplayx at UPSTREAM_REF of upstream.env with packages.yml: on every change, every week, since a new runtime or the main branch of FFplayx can break a build, and when the Update workflow starts it. For a tag such as v0.1.0-1, it then publishes the packages with release.yml; that run restores no cache, so a release builds from nothing.
+# FFplayx at UPSTREAM_REF of upstream.env with packages.yml: on every change, every week, since a new runtime or the main branch of FFplayx can break a build, and when the Update workflow starts it. For a tag such as v0.1.0-1, it publishes them with release.yml: those that the run for the push of its commit to main built and checked, which `mise run release` waits for before it tags; only without such a run, as for a tag pushed by hand before CI passed, does the run for the tag check and build everything itself, from no cache.
 name: CI
 
 on:
@@ -21,7 +21,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # For a tag: the run of CI that passed on the same commit for a push to main, whose packages the tag publishes rather than check and build them again.
+  passed:
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      actions: read
+    uses: ./.github/workflows/passed.yml
+
   check:
+    needs: passed
+    # `!cancelled()`, or the job is skipped with the one above, as in every run but that of a tag.
+    if: ${{ !cancelled() && !needs.passed.outputs.run }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -36,17 +46,23 @@ jobs:
       - run: mise run ci
 
   packages:
+    needs: passed
+    if: ${{ !cancelled() && !needs.passed.outputs.run }}
     uses: ./.github/workflows/packages.yml
     secrets:
       APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [check, packages]
+    needs: [passed, check, packages]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && !contains(needs.*.result, 'failure') }}
     permissions:
       contents: write
       id-token: write
+      # For the artifacts of another run.
+      actions: read
       pages: write
     uses: ./.github/workflows/release.yml
+    with:
+      run: ${{ needs.passed.outputs.run }}
     secrets:
       COPR_WEBHOOK: ${{ secrets.COPR_WEBHOOK }}

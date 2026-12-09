@@ -105,7 +105,9 @@ fi
 [[ ${PACKAGE_RELEASE:-} =~ ^[1-9][0-9]*$ ]] || fail "PACKAGE_RELEASE is missing or invalid in upstream.env"
 label+=-$PACKAGE_RELEASE
 mkdir -p dist
-wix build -arch "$arch" -d "Version=$version" -d "Bin=$(native "$source/target/dist/ffplayx.exe")" -d "Source=$(native "$source")" \
+title=$(scripts/describe "$source" ffplayx name)
+summary=$(scripts/describe "$source" ffplayx summary)
+wix build -arch "$arch" -d "Version=$version" -d "Name=$title" -d "Summary=$summary" -d "Bin=$(native "$source/target/dist/ffplayx.exe")" -d "Source=$(native "$source")" \
   -o "dist/ffplayx-$label-$arch.msi" packaging/windows/ffplayx.wxs
 cp "$source/target/dist/ffplayx.exe" "dist/ffplayx-$label-$arch.exe"
 log I "built dist/ffplayx-$label-$arch.msi"

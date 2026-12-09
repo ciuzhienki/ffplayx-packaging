@@ -31,7 +31,6 @@ Rules-Requires-Root: no
 Package: ffplayx
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, hicolor-icon-theme
-Description: Media player that draws the FFplay spectrogram for music and video
- FFplayx plays local and remote audio and video with an FFmpeg backend and draws
- the ffplay -showmode rdft spectrogram, linear or logarithmic frequency bars,
- playlists, tags, and external or embedded subtitles.
+# scripts/package/deb writes the summary and the description in place of these, from the AppStream file of FFplayx, as scripts/describe reads it.
+Description: FFplayx
+ FFplayx.
