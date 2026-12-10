@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks the Windows packages in <dist>, the MSI and the executable that scripts/package/windows built from the source of FFplayx in <source>, on a Windows of their architecture, as an administrator, as a runner of GitHub is; it changes that Windows, so it runs nowhere else. Each check follows a standard rather than a taste:
 # - the MSI, by the ICE rules of Windows Installer, which `wix msi validate` runs, but ICE43 and ICE57, which read a shortcut of the Start menu as per-user even in a per-machine install;
-# - the executable, by the hardening that the Security Development Lifecycle of Microsoft asks of a binary, as BinSkim checks it: ASLR with high entropy, DEP, and Control Flow Guard; and by what it loads: at start only Windows and the Visual C++ runtime, and FFmpeg on first use, every function of which the shared FFmpeg that WinGet installs with it exports;
+# - the executable, by the hardening that the Security Development Lifecycle of Microsoft asks of a binary, as BinSkim checks it: ASLR with high entropy, DEP, and Control Flow Guard; by its icon, which Explorer, the Start menu, and the types of file take from it; and by what it loads: at start only Windows and the Visual C++ runtime, and FFmpeg on first use, every function of which the shared FFmpeg that WinGet installs with it exports;
 # - the install, as winget-pkgs asks of an installer: silent, with no restart, and in Installed apps by the name, publisher, and version that its manifests give; with the files, the shortcut, PATH, which a new terminal finds the player by, App Paths, and the types of file of packaging/media-types.tsv of FFplayx in Open with and Default apps;
 # - a start with a file, with that FFmpeg, which must still run after a while and say no error;
 # - an upgrade over the last release of the same architecture, which leaves one FFplayx in Installed apps;
@@ -73,7 +73,10 @@ unexpected=$(grep -viE '^(api-ms-win-[a-z0-9-]+|advapi32|bcrypt|bcryptprimitives
 [[ -z $unexpected ]] || fail "$(basename "$exe") loads at start what Windows may lack: $(tr '\n' ' ' <<<"$unexpected")"
 unexpected=$(grep -viE '^(avcodec|avfilter|avformat|avutil|swresample|swscale)-[0-9]+\.dll$' <<<"$delayed" || true)
 [[ -z $unexpected ]] || fail "$(basename "$exe") delays loading what is not FFmpeg: $(tr '\n' ' ' <<<"$unexpected")"
-log I "$(basename "$exe") has ASLR, DEP, and Control Flow Guard, and loads Windows and the Visual C++ runtime at start, and FFmpeg on first use"
+# The icon, as a group of icons among the resources (build.rs of FFplayx).
+resources=$("$llvm/llvm-readobj" --coff-resources "$(windows "$exe")" | tr -d '\r')
+grep -q '^  Type: GROUP_ICON (ID 14)' <<<"$resources" || fail "$(basename "$exe") has no icon (hint: see packaging/windows/ffplayx.rc of FFplayx)"
+log I "$(basename "$exe") has ASLR, DEP, Control Flow Guard, and an icon, and loads Windows and the Visual C++ runtime at start, and FFmpeg on first use"
 
 # The shared FFmpeg that WinGet installs with FFplayx: the latest version of the latest branch of its major version in winget-pkgs.
 major=$(awk '$0 == "name = \"ffmpeg-sys-next\"" { getline; split($3, v, /[".]/); print v[2]; exit }' "$source/Cargo.lock")
@@ -88,7 +91,12 @@ url=$(api "$package/$branch/$latest/BtbN.FFmpeg.LGPL.Shared.$major.$branch.insta
   awk -v arch="$arch" '/Architecture:/ { found = ($NF == arch) } found && /InstallerUrl:/ { print $NF; exit }' | tr -d '\r')
 [[ -n $url ]] || fail "BtbN.FFmpeg.LGPL.Shared.$major.$branch $latest has no installer for $arch"
 curl -fsSL -o "$work/ffmpeg.zip" "$url"
-unzip -q "$work/ffmpeg.zip" -d "$work/ffmpeg"
+# 7-Zip, which the runners have, as unzip is missing from Git Bash on Arm.
+if command -v 7z >/dev/null; then
+  7z x -bd -o"$(cygpath -m "$work/ffmpeg")" "$(cygpath -m "$work/ffmpeg.zip")" >/dev/null
+else
+  unzip -q "$work/ffmpeg.zip" -d "$work/ffmpeg"
+fi
 ffmpeg=$(dirname "$(find "$work/ffmpeg" -name 'ffmpeg.exe' -print -quit)")
 lib=$ffmpeg/../lib
 while IFS= read -r function; do
