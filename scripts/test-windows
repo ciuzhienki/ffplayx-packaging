@@ -91,7 +91,12 @@ url=$(api "$package/$branch/$latest/BtbN.FFmpeg.LGPL.Shared.$major.$branch.insta
   awk -v arch="$arch" '/Architecture:/ { found = ($NF == arch) } found && /InstallerUrl:/ { print $NF; exit }' | tr -d '\r')
 [[ -n $url ]] || fail "BtbN.FFmpeg.LGPL.Shared.$major.$branch $latest has no installer for $arch"
 curl -fsSL -o "$work/ffmpeg.zip" "$url"
-unzip -q "$work/ffmpeg.zip" -d "$work/ffmpeg"
+# 7-Zip, which the runners have, as unzip is missing from Git Bash on Arm.
+if command -v 7z >/dev/null; then
+  7z x -bd -o"$(cygpath -m "$work/ffmpeg")" "$(cygpath -m "$work/ffmpeg.zip")" >/dev/null
+else
+  unzip -q "$work/ffmpeg.zip" -d "$work/ffmpeg"
+fi
 ffmpeg=$(dirname "$(find "$work/ffmpeg" -name 'ffmpeg.exe' -print -quit)")
 lib=$ffmpeg/../lib
 while IFS= read -r function; do
