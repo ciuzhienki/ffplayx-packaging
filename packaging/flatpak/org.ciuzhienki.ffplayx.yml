@@ -76,6 +76,6 @@ modules:
       # UPSTREAM_REF of upstream.env: until the first release, the latest of the main branch; then the tag of a release and its commit, as Flathub requires, which scripts/update/upstream sets.
       - type: git
         url: https://github.com/ciuzhienki/ffplayx.git
-        tag: v0.1.4
-        commit: f4b82674644f008c5bfe5f3d5b54422bf541109f
+        tag: v0.2.0
+        commit: ab4ea3268fe68c3a05d76a647e0d5d60ba42239a
       - cargo-sources.json

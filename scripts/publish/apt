@@ -2,23 +2,17 @@
 # TEMPLATE MANAGED
 # Makes in <site> the APT repository of the Debian packages in <dir> and its folders, which scripts/package/deb built, signed with the secret key in <key>, which `sq` reads: a suite for each codename that the versions end in, such as trixie of 0.1.0-1~debian.13~trixie, with the component main, each package in pool/<codename>/, and the certificate of the key, <name>-archive-keyring.asc, which `apt` checks InRelease with. Every suite must hold a package for every architecture, and each only one, so that a gap shows before CI publishes the site, which replaces the whole repository.
 #
-# With -s, it writes in <site> the source of each suite for users to download, <codename>.sources, with the address <url> of the site, and the certificate inline, as the apt of each release reads it:
+# Users then add the repository, with the codename of their release:
 #   Types: deb
-#   URIs: <url>
+#   URIs: <address of the site>
 #   Suites: <codename>
 #   Components: main
-#   Signed-By:
-#    -----BEGIN PGP PUBLIC KEY BLOCK-----
-#    ...
-# Users then add the repository with the source of their release, whose codename a derivative of Ubuntu, such as Linux Mint, gives in UBUNTU_CODENAME:
-#   sudo curl -fsSLo /etc/apt/sources.list.d/<name>.sources "<url>/$(. /etc/os-release; echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}").sources"
-# Those who added it before, with Signed-By /etc/apt/keyrings/<name>-archive-keyring.asc, still find the certificate there.
+#   Signed-By: /etc/apt/keyrings/<name>-archive-keyring.asc
 #
-# With -t, it instead tests <site> on this release, as root, as its users add it: apt reads a source that -s would write, for the site in a folder, checks the signature, with `gpgv` on an older release and with `sqv` on a newer one, each with its policy, and installs the package of control with what it depends on.
+# With -t, it instead tests <site> on this release, as root, as its users add it: apt checks the signature, with `gpgv` on an older release and with `sqv` on a newer one, each with its policy, and installs the package of control with what it depends on.
 #
-# usage: publish/apt [-k <key>] <dir> <site> | publish/apt -s <url> <site> | publish/apt -t <site>
+# usage: publish/apt [-k <key>] <dir> <site> | publish/apt -t <site>
 #   -k  the secret key that signs, an OpenPGP key that `gpgv` checks too, as the apt of an older release does: of RFC 4880 (v4), RSA or Ed25519; else APT_SIGNING_KEY holds it, and outside a tag of CI, without either, a key made for the run signs, which tests the repository alone
-#   -s  write the sources of <site>, published at <url>
 #   -t  test <site>
 set -euo pipefail
 
@@ -30,13 +24,12 @@ fail() {
   log E "$1"
   exit 1
 }
-usage() { fail "usage: publish/apt [-k <key>] <dir> <site> | publish/apt -s <url> <site> | publish/apt -t <site>"; }
+usage() { fail "usage: publish/apt [-k <key>] <dir> <site> | publish/apt -t <site>"; }
 
-key='' url='' test=0
-while getopts k:s:t option; do
+key='' test=0
+while getopts k:t option; do
   case $option in
   k) key=$OPTARG ;;
-  s) url=${OPTARG%/} ;;
   t) test=1 ;;
   *) usage ;;
   esac
@@ -44,24 +37,7 @@ done
 shift $((OPTIND - 1))
 name=$(sed -n 's/^Source: *//p' "$ROOT/packaging/deb/control")
 [[ -n $name ]] || fail "packaging/deb/control names no Source"
-# The source of the suite $2 of the site at $1, with the certificate in $3 inline: each of its lines indented, and an empty one as a dot, as a field of several lines must be.
-sources() {
-  printf 'Types: deb\nURIs: %s\nSuites: %s\nComponents: main\nSigned-By:\n' "$1" "$2"
-  sed -e 's/^$/./' -e 's/^/ /' "$3"
-}
 
-if [[ -n $url ]]; then
-  (($# == 1)) || usage
-  [[ $url =~ ^https?://[^[:space:]]+$ ]] || fail "$url is not the address of a site"
-  [[ -f $1/$name-archive-keyring.asc && -d $1/dists ]] || fail "$1 is no APT repository that publish/apt made"
-  rm -f "$1"/*.sources
-  for suite in "$1"/dists/*/; do
-    codename=$(basename "$suite")
-    sources "$url" "$codename" "$1/$name-archive-keyring.asc" >"$1/$codename.sources"
-  done
-  log I "wrote the sources of $(cd "$1/dists" && echo *) for $url"
-  exit
-fi
 if ((test)); then
   (($# == 1)) || usage
   ((EUID == 0)) || fail "-t adds a source to apt, which needs root"
@@ -72,7 +48,8 @@ if ((test)); then
   rm -rf /srv/apt
   cp -R "$1" /srv/apt
   chmod -R a+rX /srv/apt
-  sources file:/srv/apt "$VERSION_CODENAME" /srv/apt/"$name-archive-keyring.asc" >/etc/apt/sources.list.d/publish-apt-test.sources
+  printf 'Types: deb\nURIs: file:/srv/apt\nSuites: %s\nComponents: main\nSigned-By: %s\n' \
+    "$VERSION_CODENAME" "/srv/apt/$name-archive-keyring.asc" >/etc/apt/sources.list.d/publish-apt-test.sources
   apt-get update -q --error-on=any
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$name"
   log I "$VERSION_CODENAME installs $(dpkg-query -W -f '${Version}' "$name") from $1"
@@ -106,7 +83,7 @@ site=$(cd "$2" && pwd)
 
 mapfile -t debs < <(find "$dir" -name '*.deb' -type f | sort)
 ((${#debs[@]})) || fail "$dir holds no Debian package"
-rm -rf "$site/dists" "$site/pool" "$site"/*.sources
+rm -rf "$site/dists" "$site/pool"
 declare -A seen=()
 codenames=() arches=()
 for deb in "${debs[@]}"; do

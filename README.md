@@ -68,11 +68,13 @@ sudo dnf install ffplayx
 
 For full codec support (such as H.264 and AAC), swap `ffmpeg-free` for `ffmpeg` from RPM Fusion.
 
-On the stable Debian, the latest Ubuntu LTS, or the LTS before it, or a system based on one, such as Linux Mint, add the APT repository with the source of the release, which holds the signing key, and install, with `curl` (`sudo apt install curl` if missing); it then updates with the system:
+On the stable Debian, the latest Ubuntu LTS, or the LTS before it, add the APT repository, which updates with the system:
 
 ```sh
-sudo curl -fsSLo /etc/apt/sources.list.d/ffplayx.sources \
-  "https://apt.ciuzhienki.org/$(. /etc/os-release; echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}").sources"
+sudo install -d /etc/apt/keyrings
+curl -fsSL https://apt.ciuzhienki.org/ffplayx-archive-keyring.asc | sudo tee /etc/apt/keyrings/ffplayx-archive-keyring.asc >/dev/null
+printf 'Types: deb\nURIs: https://apt.ciuzhienki.org\nSuites: %s\nComponents: main\nSigned-By: /etc/apt/keyrings/ffplayx-archive-keyring.asc\n' \
+  "$(. /etc/os-release && echo "$VERSION_CODENAME")" | sudo tee /etc/apt/sources.list.d/ffplayx.sources >/dev/null
 sudo apt update && sudo apt install ffplayx
 ```
 

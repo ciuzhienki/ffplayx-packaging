@@ -76,27 +76,19 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           COPR_WEBHOOK: ${{ secrets.COPR_WEBHOOK }}
 
-  # The site of the APT repository, as the artifact github-pages of this run, which deploy-pages alone reads. It uploads beside the release, in a job before the deploy: deploy-pages looks the artifact up once, and right after the upload, in the same job, it may not find it yet (actions/deploy-pages#451). A deploy that failed then runs again alone, on the same artifact. Before the upload, scripts/publish/apt -s writes the source of each suite, which users download, with the address of the site, a custom domain if the settings of Pages give one, which configure-pages reads with pages: read.
+  # The site of the APT repository, as the artifact github-pages of this run, which deploy-pages alone reads. It uploads beside the release, in a job before the deploy: deploy-pages looks the artifact up once, and right after the upload, in the same job, it may not find it yet (actions/deploy-pages#451). A deploy that failed then runs again alone, on the same artifact.
   site:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       actions: read
-      contents: read
-      pages: read
     steps:
-      - uses: actions/checkout@v7
-      - id: pages
-        uses: actions/configure-pages@v6
       - uses: actions/download-artifact@v8
         with:
           name: apt-repository
           path: site
           run-id: ${{ inputs.run || github.run_id }}
           github-token: ${{ inputs.run && github.token || '' }}
-      - run: scripts/publish/apt -s "$URL" site
-        env:
-          URL: ${{ steps.pages.outputs.base_url }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
