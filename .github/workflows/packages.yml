@@ -1,5 +1,5 @@
 # TEMPLATE MANAGED
-# Builds every package of FFplayx at UPSTREAM_REF of upstream.env, each in a job of its own, and keeps each as an artifact of the run, which release.yml publishes, all of them in a release, and besides, the RPM through Copr, which builds it anew, and the Debian packages as an APT repository on GitHub Pages; ci.yml calls it. A run for a tag, which builds only when no run of CI passed on its commit before, reads no cache, so that what it publishes builds from nothing; every run saves what it built, a failed one too.
+# Builds every package of FFplayx at UPSTREAM_REF of upstream.env, each in a job of its own, and keeps each as an artifact of the run, which release.yml publishes, all of them in a release, and besides, the RPM through Copr, which builds it anew, and the Debian packages as an APT repository on GitHub Pages; ci.yml calls it. Once every package of a release of FFplayx built, the job mark says so for the tree of files, so that main takes them after the merge rather than build them again. A run for a tag, which builds only when no run of CI passed on its commit before, reads no cache, so that what it publishes builds from nothing; every run saves what it built, a failed one too.
 name: Packages
 
 on:
@@ -325,3 +325,22 @@ jobs:
           path: |
             dist/*.msi
             dist/*.exe
+
+  # The mark that every package of a release of FFplayx built from these files, the artifact packages-passed-<tree>, which scripts/ci-tree finds: ci.yml then takes these packages on main after the merge rather than build them again, and the run of a tag publishes them. Not for a branch of FFplayx, whose packages change with it, nor for a run without APT_SIGNING_KEY, as of Dependabot, whose APT repository a tag could not publish.
+  mark:
+    needs: [flatpak, rpm, deb, apt, apt-check, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - id: tree
+        run: scripts/ci-tree -m packages-passed >>"$GITHUB_OUTPUT"
+      - id: release
+        run: . ./upstream.env && [[ $UPSTREAM_REF == v[0-9]* && $SIGNED == true ]] && echo "release=true" >>"$GITHUB_OUTPUT" || true
+        env:
+          SIGNED: ${{ secrets.APT_SIGNING_KEY != '' }}
+      - uses: actions/upload-artifact@v7
+        if: steps.release.outputs.release == 'true'
+        with:
+          name: packages-passed-${{ steps.tree.outputs.tree }}
+          path: ${{ steps.tree.outputs.file }}
