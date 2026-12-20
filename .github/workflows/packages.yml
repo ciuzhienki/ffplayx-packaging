@@ -85,6 +85,7 @@ jobs:
         run: echo "arch=$(flatpak --default-arch)" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
           name: flatpak-${{ steps.target.outputs.arch }}
           path: dist/*.flatpak
 
@@ -147,6 +148,7 @@ jobs:
         run: echo "name=$(rpm --eval '%{dist}' | tr -d .)-$(rpm --eval '%{_arch}')" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
           name: rpm-${{ steps.target.outputs.name }}
           path: dist/*/*.rpm
 
@@ -179,7 +181,7 @@ jobs:
           rustup toolchain install stable --profile minimal || [ -x "$(echo "$HOME"/.rustup/toolchains/stable-*/bin/cargo)" ]
           echo "$HOME"/.rustup/toolchains/stable-*/bin >>"$GITHUB_PATH"
       - uses: actions/checkout@v7
-      - name: Clone FFplayx
+      - name: "Clone FFplayx"
         run: |
           . ./upstream.env
           git clone --depth 1 --branch "$UPSTREAM_REF" "$UPSTREAM_URL" upstream
@@ -216,6 +218,7 @@ jobs:
         run: echo "name=$(. /etc/os-release && echo "$VERSION_CODENAME")-$(dpkg --print-architecture)" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
           name: deb-${{ steps.target.outputs.name }}
           path: dist/*.deb
 
@@ -241,6 +244,7 @@ jobs:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
       - uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
           name: apt-repository
           path: site
 
@@ -284,7 +288,7 @@ jobs:
       # The runner's Git turns LF into CRLF, which Bash cannot run in scripts/.
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
-      - name: Clone FFplayx
+      - name: "Clone FFplayx"
         run: |
           . ./upstream.env
           git clone --depth 1 --branch "$UPSTREAM_REF" "$UPSTREAM_URL" upstream
@@ -321,6 +325,7 @@ jobs:
         run: echo "arch=$(echo "$RUNNER_ARCH" | tr '[:upper:]' '[:lower:]')" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
           name: windows-${{ steps.target.outputs.arch }}
           path: |
             dist/*.msi
@@ -342,5 +347,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: steps.release.outputs.release == 'true'
         with:
+          if-no-files-found: error
           name: packages-passed-${{ steps.tree.outputs.tree }}
           path: ${{ steps.tree.outputs.file }}
