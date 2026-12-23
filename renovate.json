@@ -6,11 +6,13 @@
   ],
   "packageRules": [
     {
-      "description": "The template manages these workflows and the versions of their actions; mise run update:template brings new ones.",
+      "description": "The template manages these files and the versions in them; mise run update:template brings new ones.",
       "matchFileNames": [
+        ".github/workflows/follow.yml",
         ".github/workflows/packages.yml",
         ".github/workflows/release.yml",
-        ".github/workflows/update.yml"
+        ".github/workflows/update.yml",
+        "infra/webhook/**"
       ],
       "enabled": false
     }

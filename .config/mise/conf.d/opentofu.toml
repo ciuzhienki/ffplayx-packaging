@@ -1,0 +1,22 @@
+# TEMPLATE MANAGED
+[tools]
+opentofu = "latest"
+tflint = "latest"
+
+[vars]
+# The root modules, which check:tofu initializes and validates, as directories separated by spaces; a [vars] table in mise.toml replaces them.
+tofu_dirs = "infra"
+
+# Format
+[tasks."fmt:tofu"]
+run = "scripts/ls-files '*.tf' '*.tfvars' '*.tftest.hcl' | xargs -0 -r tofu fmt"
+
+# Lint
+[tasks."lint:tofu"]
+description = "Check the format of the OpenTofu files, and lint each directory that holds them with tflint and .tflint.hcl, offline"
+run = "scripts/lint/tofu"
+
+# Check
+[tasks."check:tofu"]
+description = "Initialize each root module of vars.tofu_dirs without its backend, with the providers of its lock file, and validate it"
+run = "scripts/check/tofu {{ vars.tofu_dirs }}"

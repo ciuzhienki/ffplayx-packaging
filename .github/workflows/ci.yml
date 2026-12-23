@@ -1,7 +1,6 @@
 # region TEMPLATE MANAGED
 # endregion
-# Runs `mise run ci`, by the rules of CI in docs/style/general.md, once for each tree of files, and builds every package of
-# FFplayx at UPSTREAM_REF of upstream.env with packages.yml: on every change, every week, since a new runtime or the main branch of FFplayx can break a build, and when the Update workflow starts it; a push to main takes instead the packages of a run that built them from the same files and passed whole. For a tag such as v0.1.0-1, it publishes them with release.yml: those that the run for the push of its commit to main built and checked, which `mise run release` waits for before it tags; only without such a run, as for a tag pushed by hand before CI passed, does the run for the tag check and build everything itself, from no cache. Once released, release.yml sends the MSI files to WinGet.
+# Runs `mise run ci`, once for each tree of files, and builds every package of FFplayx at UPSTREAM_REF of upstream.env with packages.yml: on every change, every week, since a new runtime or the main branch of FFplayx can break a build, and when the Update workflow starts it. A push to main takes the packages of a run that built them from the same files, as before the merge of a pull request, rather than build them again. For a tag such as v0.1.0-1, it publishes them with release.yml: those that the run for the push of its commit to main built and checked, or took, which `mise run release` waits for before it tags, or that the run for the proposal which Follow merged built and checked; only without such a run, as for a tag pushed by hand before CI passed, does the run for the tag check and build everything itself, from no cache. Once released, release.yml sends the MSI files to WinGet.
 name: CI
 
 on:
@@ -21,20 +20,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # For a tag: the run of CI that passed on the same commit for a push to main, whose packages the tag publishes rather than check and build them again.
+  # For a tag: the run of CI that passed on the same commit for a push to main, or for the proposal that Follow merged, whose packages the tag publishes rather than check and build them again.
   passed:
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       actions: read
     uses: ./.github/workflows/passed.yml
 
-  # `mise run ci`, once for each tree of files: a run on the same files as a run of this repository that passed, which scripts/ci-tree finds, such as main after the merge of a pull request or a run of the schedule, skips every step after it.
+  # `mise run ci`, once for each tree of files: a run on the same files as a run of this repository that passed, which scripts/ci-tree finds, such as main after the merge of a pull request or a run of the schedule, checks the history again and skips the checks of the files.
   check:
     needs: passed
     # `!cancelled()`, or the job is skipped with the one above, as in every run but that of a tag.
     if: ${{ !cancelled() && !needs.passed.outputs.run }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
       # For the artifacts that scripts/ci-tree lists.
@@ -45,13 +44,14 @@ jobs:
           # For check:history.
           fetch-depth: 0
       - id: tree
-        run: scripts/ci-tree >>"$GITHUB_OUTPUT"
+        run: scripts/ci-tree -r >>"$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: jdx/mise-action@v5
-        if: steps.tree.outputs.passed == ''
         with:
           cache: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      - if: steps.tree.outputs.passed != ''
+        run: mise run verify:history
       - if: steps.tree.outputs.passed == ''
         run: mise run init
       - if: steps.tree.outputs.passed == ''
@@ -63,7 +63,7 @@ jobs:
           name: ci-passed-${{ steps.tree.outputs.tree }}
           path: ${{ steps.tree.outputs.file }}
 
-  # For a push to main: a run of this repository that built every package of a release of FFplayx from the same files, which packages.yml marks, and passed whole, with the Windows tests below, as a pull request or a branch of the Update workflow before its merge, so that main does not build and test them again; the artifact packages-from-<ID> names that run, whose packages passed.yml then has the run of the tag publish.
+  # For a push to main: a run of this repository that built every package of a release of FFplayx from the same files, which packages.yml marks, and passed whole, with every job that tests the packages after it, as a pull request or a branch of the Update workflow before its merge, so that main does not build them again; the artifact packages-from-<ID> names that run, whose packages passed.yml then has the run of the tag publish. Not for a run of the schedule or one started by hand, which build anew, to find what a new runtime or toolchain breaks.
   reuse:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
     runs-on: ubuntu-latest
@@ -131,7 +131,11 @@ jobs:
 
   release:
     needs: [passed, check, packages, windows]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && !contains(needs.*.result, 'failure') }}
+    # A job that times out ends as cancelled rather than failed, so this asks for the success of each job that the release needs.
+    if: >-
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.passed.result == 'success' &&
+          (needs.passed.outputs.run || (needs.check.result == 'success' &&
+           needs.packages.result == 'success' && needs.windows.result == 'success')) }}
     permissions:
       contents: write
       id-token: write
@@ -144,3 +148,24 @@ jobs:
     secrets:
       COPR_WEBHOOK: ${{ secrets.COPR_WEBHOOK }}
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+
+  # Starts Follow as the last job of a run on main that passed, or of any run on a proposal, whose failure Follow reports there. Not in a run for a tag or a pull request.
+  notify:
+    needs: [check, reuse, packages, windows]
+    if: >-
+      ${{ !cancelled() &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+            !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')) ||
+           (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/feat/package-v'))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      # Not while someone has disabled Follow to pause the releases.
+      - run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/follow.yml" --jq .state)
+          [[ $state == active ]] || exit 0
+          gh workflow run follow.yml --repo "$GITHUB_REPOSITORY" --ref main -f ci_run="$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}

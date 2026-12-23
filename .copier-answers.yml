@@ -1,9 +1,10 @@
 # TEMPLATE MANAGED
 # Copier writes this file.
-_commit: v0.2.3
+_commit: v0.2.4
 _src_path: https://github.com/ciuzhienki/template.git
 app_id: org.ciuzhienki.ffplayx
 contributing: false
+follow: true
 github: true
 license: mit
 packages:
@@ -14,4 +15,5 @@ packages:
 project_name: FFplayx Packaging
 project_slug: ffplayx-packaging
 upstream: https://github.com/ciuzhienki/ffplayx.git
+webhook: true
 winget_id: ciuzhienki.FFplayx

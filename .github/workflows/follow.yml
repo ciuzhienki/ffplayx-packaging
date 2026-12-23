@@ -1,0 +1,40 @@
+# TEMPLATE MANAGED
+# Publishes a new release of FFplayx with scripts/update/follow, one step for each run. The first run proposes the release, and the next one merges and tags it once CI has passed. The job notify of ci.yml starts it, and so does the webhook of infra/. A run by hand looks for a release at once.
+name: Follow
+
+on:
+  workflow_dispatch:
+    inputs:
+      ci_run:
+        description: The run of CI that is about to end
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  follow:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      # scripts/update/crates runs a script of Python with `uv`.
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: uv
+          cache: false
+      - run: scripts/update/follow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTIFYING_RUN: ${{ inputs.ci_run }}

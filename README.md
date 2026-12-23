@@ -106,8 +106,21 @@ Each format can also be built locally with [mise](https://mise.jdx.dev) after `m
 
 ### Release
 
-1. The daily [Update](.github/workflows/update.yml) workflow opens a pull request when a new FFplayx release or a new GNOME runtime appears, or run `mise run update:upstream -- v<version>` or `mise run update:runtime` locally.
-2. Once CI passes on `main`, run `mise run release`, which tags `v<version>-<release>`, and `git push origin v<version>-<release>` to publish the release and the APT repository, trigger the Copr RPM build, and open a pull request of the version to WinGet; the Scoop bucket takes the release in its own daily update. For a packaging-only update to the same FFplayx version, raise `PACKAGE_RELEASE` in `upstream.env` first; the RPM spec takes it, and the version and license of FFplayx, from `scripts/package/srpm`.
+Each new FFplayx release is packaged and published without review:
+
+1. The [release webhook](docs/webhook.md) starts the [Follow](.github/workflows/follow.yml) workflow once FFplayx publishes a release. The daily [Update](.github/workflows/update.yml) workflow catches a release that the webhook missed.
+2. A pull request points every package at the release, and [CI](.github/workflows/ci.yml) builds and tests them on its branch.
+3. Once CI passes, Follow moves `main` to that commit and tags it `v<version>-1`, which publishes the tested packages as a GitHub release and in the APT repository, triggers the Copr RPM build, and opens a pull request of the version to WinGet. The Scoop bucket takes the release in its own daily update.
+
+If `main` already points at the latest release, such as after a merge by hand, Follow tags it as soon as CI passes there.
+
+- **Look for a release now:** `gh workflow run follow.yml --repo ciuzhienki/ffplayx-packaging --ref main`. This also resumes a run that stopped halfway.
+- **Hold a release:** Convert its pull request to a draft. To go on, mark it as ready and run Follow. To pause every release, disable Follow.
+- **Fix a failure:** Rerun the failed jobs, or push a fix to `main`. After a fix on the branch of the pull request, run Follow.
+- **Update the GNOME runtime:** Merge the pull request that Update opens, or run `mise run update:runtime` locally.
+- **Release a change to the packages alone:** Raise `PACKAGE_RELEASE` in `upstream.env` and push it to `main`. Then run `mise run release`, which waits for CI and tags `v<version>-<release>`, and `git push origin v<version>-<release>`. The RPM spec takes the number, and the version and license of FFplayx, from `scripts/package/srpm`.
+
+[OpenTofu](https://opentofu.org) deploys the webhook from `infra/` with `tofu -chdir=infra init` and `tofu -chdir=infra apply`, as [`docs/webhook.md`](docs/webhook.md#deploy) describes with the tokens that it needs.
 
 ## Maintenance
 
