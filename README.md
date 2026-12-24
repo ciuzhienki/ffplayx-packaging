@@ -89,7 +89,7 @@ sha256sum -c --ignore-missing SHA256SUMS
 
 - **Flatpak:** `flatpak install --user ffplayx-<version>-<release>-<arch>.flatpak`, then `flatpak run org.ciuzhienki.ffplayx` (installs the GNOME runtime from Flathub on first use if needed).
 - **Windows:** Install a shared FFmpeg 9 first, with `winget install BtbN.FFmpeg.LGPL.Shared.9.0` or `scoop install ffmpeg-shared`, and the Visual C++ runtime unless another program did, with `winget install Microsoft.VCRedist.2015+.x64` (or `.arm64`). Then install the MSI, which adds `ffplayx` to the Start menu and `PATH` and offers it in Open with, or run the standalone `ffplayx-<version>-<release>-<arch>.exe`, which `ffplayx --register` offers in Open with for the current user.
-- **RPM or Debian package:** `sudo dnf install ./ffplayx-<version>-<release>.<dist>.<arch>.rpm`, or `sudo apt install ./ffplayx_<version>-<release>~<system>_<arch>.deb`, where `<system>`, such as `debian.13~trixie`, names the release of Debian or Ubuntu that the package is for.
+- **RPM or Debian package:** `sudo dnf install ./ffplayx-<version>-<release>.<dist>.<arch>.rpm`, or `sudo apt install ./ffplayx_<version>-<release>.<system>_<arch>.deb`, where `<system>`, such as `debian.13.trixie`, names the release of Debian or Ubuntu that the package is for.
 
 ## Usage
 

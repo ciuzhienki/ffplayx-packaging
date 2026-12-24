@@ -9,6 +9,7 @@
 override_dh_auto_build:
 	cargo build --locked --profile dist --no-default-features --features desktop
 
+# The desktop file keeps its own name here, while Flatpak renames it after the ID of the application, which is what the AppStream file of FFplayx launches; so the copy of this package names `ffplayx.desktop` instead, or software centers find nothing to open. `appstreamcli validate-tree` fails if the desktop file that it names is not in the package.
 override_dh_auto_install:
 	install -Dm0755 target/dist/ffplayx debian/ffplayx/usr/bin/ffplayx
 	install -Dm0644 packaging/ffplayx.desktop debian/ffplayx/usr/share/applications/ffplayx.desktop
@@ -16,8 +17,9 @@ override_dh_auto_install:
 	install -Dm0644 public/icon-512.png debian/ffplayx/usr/share/icons/hicolor/512x512/apps/ffplayx.png
 	install -Dm0644 public/icon-192.png debian/ffplayx/usr/share/icons/hicolor/192x192/apps/ffplayx.png
 	install -Dm0644 packaging/org.ciuzhienki.ffplayx.metainfo.xml debian/ffplayx/usr/share/metainfo/org.ciuzhienki.ffplayx.metainfo.xml
+	sed -i 's|>org\.ciuzhienki\.ffplayx\.desktop</launchable>|>ffplayx.desktop</launchable>|' debian/ffplayx/usr/share/metainfo/org.ciuzhienki.ffplayx.metainfo.xml
 	desktop-file-validate debian/ffplayx/usr/share/applications/ffplayx.desktop
-	appstreamcli validate --no-net debian/ffplayx/usr/share/metainfo/org.ciuzhienki.ffplayx.metainfo.xml
+	appstreamcli validate-tree --no-net debian/ffplayx
 
 # No Makefile to test or clean with, and no debug information to compress, which dwz takes badly from Rust.
 override_dh_auto_test override_dh_auto_clean override_dh_dwz:

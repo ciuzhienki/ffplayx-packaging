@@ -56,10 +56,12 @@ install -Dm0644 public/icon.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/a
 install -Dm0644 public/icon-512.png %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/ffplayx.png
 install -Dm0644 public/icon-192.png %{buildroot}%{_datadir}/icons/hicolor/192x192/apps/ffplayx.png
 install -Dm0644 packaging/org.ciuzhienki.ffplayx.metainfo.xml %{buildroot}%{_metainfodir}/org.ciuzhienki.ffplayx.metainfo.xml
+# The desktop file keeps its own name here, while Flatpak renames it after the ID of the application, which is what the AppStream file of FFplayx launches; so the copy of this package names `ffplayx.desktop` instead, or software centers find nothing to open. `appstreamcli validate-tree` fails if the desktop file that it names is not in the package.
+sed -i 's|>org\.ciuzhienki\.ffplayx\.desktop</launchable>|>ffplayx.desktop</launchable>|' %{buildroot}%{_metainfodir}/org.ciuzhienki.ffplayx.metainfo.xml
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/ffplayx.desktop
-appstreamcli validate --no-net %{buildroot}%{_metainfodir}/org.ciuzhienki.ffplayx.metainfo.xml
+appstreamcli validate-tree --no-net %{buildroot}
 
 %files
 %license LICENSE.txt
