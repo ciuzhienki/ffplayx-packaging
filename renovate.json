@@ -11,8 +11,7 @@
         ".github/workflows/follow.yml",
         ".github/workflows/packages.yml",
         ".github/workflows/release.yml",
-        ".github/workflows/update.yml",
-        "infra/webhook/**"
+        ".github/workflows/update.yml"
       ],
       "enabled": false
     }

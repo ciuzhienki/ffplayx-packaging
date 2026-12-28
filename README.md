@@ -108,9 +108,9 @@ Each format can also be built locally with [mise](https://mise.jdx.dev) after `m
 
 Each new FFplayx release is packaged and published without review:
 
-1. The [release webhook](docs/webhook.md) starts the [Follow](.github/workflows/follow.yml) workflow once FFplayx publishes a release. The daily [Update](.github/workflows/update.yml) workflow catches a release that the webhook missed.
+1. The [Update](.github/workflows/update.yml) workflow looks for a new release every day.
 2. A pull request points every package at the release, and [CI](.github/workflows/ci.yml) builds and tests them on its branch.
-3. Once CI passes, Follow moves `main` to that commit and tags it `v<version>-1`, which publishes the tested packages as a GitHub release and in the APT repository, triggers the Copr RPM build, and opens a pull request of the version to WinGet. The Scoop bucket takes the release in its own daily update.
+3. Once CI passes, the [Follow](.github/workflows/follow.yml) workflow moves `main` to that commit and tags it `v<version>-1`, which publishes the tested packages as a GitHub release and in the APT repository, triggers the Copr RPM build, and opens a pull request of the version to WinGet. The Scoop bucket takes the release in its own daily update.
 
 If `main` already points at the latest release, such as after a merge by hand, Follow tags it as soon as CI passes there.
 
@@ -119,8 +119,6 @@ If `main` already points at the latest release, such as after a merge by hand, F
 - **Fix a failure:** Rerun the failed jobs, or push a fix to `main`. After a fix on the branch of the pull request, run Follow.
 - **Update the GNOME runtime:** Merge the pull request that Update opens, or run `mise run update:runtime` locally.
 - **Release a change to the packages alone:** Raise `PACKAGE_RELEASE` in `upstream.env` and push it to `main`. Then run `mise run release`, which waits for CI and tags `v<version>-<release>`, and `git push origin v<version>-<release>`. The RPM spec takes the number, and the version and license of FFplayx, from `scripts/package/srpm`.
-
-[OpenTofu](https://opentofu.org) deploys the webhook from `infra/` with `tofu -chdir=infra init` and `tofu -chdir=infra apply`, as [`docs/webhook.md`](docs/webhook.md#deploy) describes with the tokens that it needs.
 
 ## Maintenance
 

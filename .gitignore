@@ -16,14 +16,6 @@ mise.*.local.toml
 /checkpoints/
 /dist/
 /logs/
-.terraform/
-*.tfstate
-*.tfstate.*
-*.tfplan
-crash.log
-crash.*.log
-*.tfvars
-*.tfvars.json
 /.flatpak-builder/
 /repo/
 /release/
